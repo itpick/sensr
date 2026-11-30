@@ -192,8 +192,18 @@ pkgs.testers.runNixOSTest {
         settings.server = {
           interface = [ net.internet.host ];
           access-control = [ "0.0.0.0/0 allow" ];
-          local-zone = [ "\"internet.example.\" static" ];
-          local-data = [ "\"www.internet.example. A ${net.internet.host}\"" ];
+          # example.net/.org: the DNSBL subtest's allowed names, answered
+          # (no recursion to wait out).
+          local-zone = [
+            "\"internet.example.\" static"
+            "\"example.net.\" static"
+            "\"example.org.\" static"
+          ];
+          local-data = [
+            "\"www.internet.example. A ${net.internet.host}\""
+            "\"ok.ads.example.net. A ${net.internet.host}\""
+            "\"sub.tracker.example.org. A ${net.internet.host}\""
+          ];
         };
       };
       # The internet's time: a stratum-1 server with no sources of its own.
@@ -497,6 +507,10 @@ pkgs.testers.runNixOSTest {
                 router.succeed(
                     "sensr config set dns.forwarding.servers.6c1d0c3e-0d7b-4c1e-9a51-1f0e4a9b2d77"
                     """ --json '{"domain": "internet.example", "address": "${net.internet.host}"}'"""
+                    " && sensr config set dns.forwarding.servers.0b6f2a5e-7c1d-4e8a-9f3b-2d5c8e1a4b60"
+                    """ --json '{"domain": "example.net", "address": "${net.internet.host}"}'"""
+                    " && sensr config set dns.forwarding.servers.4e9c1b7a-3f2d-4a6e-8b5c-9d0e7f1a2c34"
+                    """ --json '{"domain": "example.org", "address": "${net.internet.host}"}'"""
                     " && sensr config set dns.blocklists.14d4cffe-087b-45c1-b3a5-b06c07bf285e.urls"
                     """ --json '["http://${net.internet.host}:8080/list.txt"]'"""
                     " && sensr config commit -m 'slice: domain override and a reachable blocklist'"
@@ -615,10 +629,10 @@ pkgs.testers.runNixOSTest {
                 assert out.strip() == "::", out
                 # The allowlisted name inside the blocked subtree is not blocked.
                 out = lan.succeed("dig +short @${net.lan.router} ok.ads.example.net A")
-                assert out.strip() != "0.0.0.0", out
+                assert out.strip() == INTERNET, out
                 # Exact entries block only the name itself.
                 out = lan.succeed("dig +short @${net.lan.router} sub.tracker.example.org A")
-                assert out.strip() != "0.0.0.0", out
+                assert out.strip() == INTERNET, out
                 # Local and forwarded names are untouched.
                 assert lan.succeed("dig +short @${net.lan.router} nas.home.example A").strip() == NAS
                 assert lan.succeed("dig +short @${net.lan.router} www.internet.example A").strip() == INTERNET
