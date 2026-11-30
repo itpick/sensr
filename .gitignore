@@ -4,3 +4,7 @@
 /out
 /reference/opnsense/
 /reference/opnsense-issues/
+
+# insta pending snapshots
+*.snap.new
+*.pending-snap
