@@ -668,7 +668,10 @@ pub(crate) mod tests {
         let protected: Vec<String> = bl.protected.iter().map(|d| d.to_string()).collect();
         assert!(protected.iter().any(|d| d == "home.arpa"), "{protected:?}");
         for forwarded in ["corp.example", "1.168.192.in-addr.arpa"] {
-            assert!(!protected.iter().any(|d| d == forwarded), "{forwarded}: {protected:?}");
+            assert!(
+                !protected.iter().any(|d| d == forwarded),
+                "{forwarded}: {protected:?}"
+            );
         }
     }
 
