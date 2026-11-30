@@ -60,6 +60,8 @@ pkgs.testers.runNixOSTest {
     {
       imports = sensrModules ++ [ ../images/common.nix ];
       virtualisation.memorySize = 1536;
+      # Above the updater's 2 GiB free-space floor (store-gc, #115).
+      virtualisation.diskSize = 4096;
       users.users.root.hashedPassword = lib.mkForce null;
       services.sensr.seedDir = "/boot/sensr";
       systemd.tmpfiles.rules = [
