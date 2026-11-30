@@ -62,9 +62,10 @@ pub struct BlocklistRuntime {
     /// Enabled policies in configuration order (priority is derived from
     /// their source networks by the compiler, as OPNsense does).
     pub policies: Vec<PolicyRuntime>,
-    /// Names served from local data (system domain, host overrides, domain
-    /// overrides, lease domains): never blocked, so the blocklist cannot
-    /// shadow the network's own names.
+    /// Names served from local data (system domain, host overrides, lease
+    /// domains): never blocked, so the blocklist cannot shadow the
+    /// network's own names. Domain overrides (forwarded) are blocked like
+    /// any other name, as in OPNsense.
     pub protected: Vec<DomainName>,
     /// The resolver's access control, so per-network policies (Unbound
     /// views) can keep each network's action.

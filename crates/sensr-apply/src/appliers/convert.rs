@@ -349,9 +349,8 @@ pub fn unbound(doc: &Document) -> Result<Option<UnboundModel>, ConvertError> {
                 add(n);
             }
         }
-        for f in &domain_forwards {
-            add(f.domain.clone());
-        }
+        // Domain overrides are not protected: as in OPNsense, a forwarded
+        // name goes through the blocklist like any other.
         for s in &static_hosts {
             add(s.domain.clone());
         }
@@ -657,6 +656,23 @@ pub(crate) mod tests {
         assert!(paths[1].ends_with(".psk"));
         let wg = slice_models().wireguard;
         assert_eq!(wg.interfaces[0].private_key_file, PathBuf::from(&paths[0]));
+    }
+
+    #[test]
+    fn blocklists_cover_domain_overrides_but_not_local_names() {
+        // As OPNsense: local data (system domain, host overrides, leases)
+        // is answered before the blocklist and is never blocked; a
+        // forwarded domain goes through the blocklist like any other name.
+        let u = slice_models().unbound.unwrap();
+        let bl = u.runtime.blocklist.unwrap();
+        let protected: Vec<String> = bl.protected.iter().map(|d| d.to_string()).collect();
+        assert!(protected.iter().any(|d| d == "home.arpa"), "{protected:?}");
+        for forwarded in ["corp.example", "1.168.192.in-addr.arpa"] {
+            assert!(
+                !protected.iter().any(|d| d == forwarded),
+                "{forwarded}: {protected:?}"
+            );
+        }
     }
 
     #[test]
