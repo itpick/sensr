@@ -382,6 +382,9 @@ let
         new_label=''${remote_tag:-$remote_version}
         echo "sensr-update: previous generation $prev_system ($prev_label), profile $(readlink -f "$profile" 2>/dev/null || echo none)"
         sensr-update-health baseline > "$work/baseline.json" || echo '{}' > "$work/baseline.json"
+        # The daemons running now, for a rollback to bring back.
+        systemctl list-units --type=service --state=active --plain --no-legend --no-pager 'sensr-*' \
+          > "$work/active-before.txt" 2>/dev/null || true
 
         # Keep the imported generation even if it is rolled back: the
         # operator can then switch to it or boot it by hand.
@@ -434,19 +437,17 @@ let
           echo "sensr-update: switching back to $prev exited $rb_rc" >&2
         fi
         # switch-to-configuration starts only units that were active, so a
-        # daemon the bad generation left failed (DNS, DHCP) would stay down
-        # on the old one: start those again. Failures from before the update
-        # (the baseline) are left as they were.
+        # daemon the bad generation stopped or left failed (DNS, DHCP) would
+        # stay down on the old one: start again every sensr-* service that
+        # ran before the update and does not now.
         local u
         while read -r u _; do
           case "$u" in "" | sensr-update*) continue ;; esac
-          if jq -e --arg u "$u" '.failed_units // [] | index($u)' "$work/baseline.json" >/dev/null 2>&1; then
-            continue
-          fi
-          echo "sensr-update: starting $u again (left failed by $new_label)" >&2
-          systemctl reset-failed "$u" || true
-          systemctl restart --no-block "$u" || true
-        done < <(systemctl list-units --type=service --state=failed --plain --no-legend --no-pager 'sensr-*')
+          systemctl is-active --quiet "$u" && continue
+          echo "sensr-update: starting $u again (it ran before $new_label)" >&2
+          systemctl reset-failed "$u" 2>/dev/null || true
+          systemctl start --no-block "$u" || true
+        done < "$work/active-before.txt"
         if sensr-update-health gate --baseline "$work/baseline.json" --timeout "$health_timeout" > "$work/rollback-gate.json"; then
           healthy=true
           echo "sensr-update: $prev_label passes the health gate again" >&2
