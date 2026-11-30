@@ -32,29 +32,29 @@ sensr-flow = { path = "crates/sensr-flow", default-features = false }
 sensr-guard = { path = "crates/sensr-guard", default-features = false }
 sensr-scan = { path = "crates/sensr-scan", default-features = false }
 
-anyhow = "1.0.104"
-hmac = "0.12.1"
+anyhow = "1.0.105"
+hmac = "0.13.0"
 argon2 = "0.6.0"
 aya = "0.16.0"
 axum = "0.8.9"
 base64 = "0.23.1"
 bcrypt = "0.19.3"
-blake3 = "1.8.7"
+blake3 = "1.8.8"
 chacha20poly1305 = "0.11.0"
 ciborium = "0.2.2"
-clap = { version = "4.6.7", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
 console_error_panic_hook = "0.1.7"
 fancy-regex = "0.20.2"
 flate2 = "1.1.11"
 futures = "0.3.34"
 getrandom = "0.4.3"
-hyper = "1.12.0"
+hyper = "1.13.0"
 hyper-util = { version = "0.1.21", features = ["server-auto", "tokio", "service"] }
 indexmap = { version = "2.14.2", features = ["serde"] }
 insta = "1.49.0"
 inventory = "0.3.25"
-ipnet = { version = "2.12.2", features = ["serde"] }
-jsonwebtoken = "9.3.1"
+ipnet = { version = "2.12.3", features = ["serde"] }
+jsonwebtoken = { version = "12.0.0", features = ["aws_lc_rs"] }
 leptos = "0.8.23"
 leptos_axum = "0.8.10"
 leptos_meta = "0.8.7"
@@ -71,9 +71,9 @@ proptest = "1.12.0"
 quick-xml = { version = "0.42.0", features = ["serialize"] }
 quote = "1.0.47"
 rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
-regex = "1.13.1"
+regex = "1.13.2"
 risaml = { version = "0.7.0", default-features = false, features = ["crypto-aws-lc"] }
-reqwest = { version = "0.12.24", default-features = false, features = ["json", "rustls-tls"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "form", "rustls"] }
 rtnetlink = "0.24.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
 rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
@@ -85,8 +85,8 @@ semver = { version = "1.0.28", features = ["serde"] }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 serde_path_to_error = "0.1.20"
-sha1 = "0.10.6"
-sha2 = "0.10.9"
+sha1 = "0.11.0"
+sha2 = "0.11.2"
 sha-crypt = { version = "0.6.0", features = ["getrandom"] }
 similar = "3.2.1"
 socket2 = { version = "0.6.5", features = ["all"] }
@@ -97,19 +97,19 @@ thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-util = "0.7.20"
 tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
-toml = "1.2.1"
+toml = "1.2.3"
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["compression-br", "compression-gzip", "fs"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
-trybuild = "1.0.125"
+trybuild = "1.0.126"
 ureq = "3.5.2"
 webauthn-rs = { version = "0.6.2", features = ["danger-credential-internals"] }
-uuid = { version = "1.29.2", features = ["v4", "serde"] }
+uuid = { version = "1.29.3", features = ["v4", "serde"] }
 wasm-bindgen = "0.2.130"
 web-sys = "0.3.107"
 x509-parser = "0.18.1"
-zip = { version = "9.6.1", default-features = false, features = ["deflate"] }
+zip = { version = "9.9.0", default-features = false, features = ["deflate"] }
 zstd = "0.14.5"
 
 [workspace.lints.cargo]
