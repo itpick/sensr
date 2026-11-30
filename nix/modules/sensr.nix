@@ -163,12 +163,18 @@ let
         row T-0393 fail "agent $agent not in the system closure"
       fi
 
-      # T-0397: the running kernel is the one this generation was built with.
+      # T-0397: the running kernel is the one this generation was built with,
+      # or, after a live switch (an update without a reboot), the one the
+      # booted generation was: a new kernel only runs from the next boot.
       want=$(jq -r .kernel "$v" 2>/dev/null || true)
-      if [ "$(uname -r)" = "$want" ]; then
+      booted=$(jq -r .kernel /run/booted-system/etc/sensr/version.json 2>/dev/null || true)
+      running=$(uname -r)
+      if [ "$running" = "$want" ]; then
         row T-0397 pass "$want"
+      elif [ -n "$booted" ] && [ "$running" = "$booted" ]; then
+        row T-0397 pass "running $running from the booted generation; $want runs from the next boot"
       else
-        row T-0397 fail "running $(uname -r), version.json says $want"
+        row T-0397 fail "running $running, version.json says $want, the booted generation ''${booted:-unknown}"
       fi
 
       # T-0401: the config store answers over IPC.
