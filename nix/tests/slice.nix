@@ -508,7 +508,7 @@ pkgs.testers.runNixOSTest {
                 root_id = next(k for k, u in users.items() if u.get("name") == "root")
                 router.succeed(
                     f"sensr config set system.users.{root_id}.password_hash {shlex.quote(ROOT_HASH)}"
-                    f" && sensr config set system.users.{root_id}.otp_enabled false"
+                    f" && sensr config set --json system.users.{root_id}.otp_enabled false"
                     " && sensr config commit -m 'slice: a known root password (no OTP) for the API'"
                 )
                 # The override first, so the catalogue match is deterministic;
