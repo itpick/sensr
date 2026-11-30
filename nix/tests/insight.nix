@@ -26,6 +26,8 @@ let
 
   server = pkgs.writers.writePython3 "insight-test-server" { flakeIgnore = [ "E501" ]; } ''
     import http.server
+    import socket
+    import threading
 
 
     class H(http.server.BaseHTTPRequestHandler):
@@ -52,6 +54,16 @@ let
             pass
 
 
+    def udp_sink():
+        # Without a listener every datagram draws an ICMP port unreachable,
+        # and socat fails when that arrives before its last write.
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.bind(("", 5001))
+        while True:
+            s.recv(65536)
+
+
+    threading.Thread(target=udp_sink, daemon=True).start()
     http.server.ThreadingHTTPServer(("", 80), H).serve_forever()
   '';
 in
