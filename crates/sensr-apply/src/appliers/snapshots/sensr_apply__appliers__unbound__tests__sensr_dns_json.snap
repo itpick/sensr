@@ -55,9 +55,7 @@ expression: json
       "home.arpa",
       "nas.home.arpa",
       "files.home.arpa",
-      "cluster.internal.example.org",
-      "corp.example",
-      "1.168.192.in-addr.arpa"
+      "cluster.internal.example.org"
     ],
     "default_action": "allow",
     "acls": [
