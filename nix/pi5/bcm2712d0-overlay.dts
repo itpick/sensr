@@ -16,6 +16,15 @@
 / {
 	compatible = "brcm,bcm2712";
 
+	// Since 7.3.6 mainline's D0 tree names the board as a D0 one.
+	fragment@4 {
+		target-path = "/";
+		__overlay__ {
+			compatible = "raspberrypi,5-model-b-d0", "brcm,bcm2712-d0";
+			model = "Raspberry Pi 5 d0 Stepping";
+		};
+	};
+
 	fragment@0 {
 		target = <&uart10>;
 		__overlay__ {
