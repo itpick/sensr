@@ -205,10 +205,18 @@ pkgs.testers.runNixOSTest {
           synchronization.local-stratum = 1;
         };
       };
+      # It binds the internet address, which may not be up yet at
+      # network.target (EADDRNOTAVAIL): wait for it, and retry.
       systemd.services.feeds = {
         wantedBy = [ "multi-user.target" ];
-        after = [ "network.target" ];
-        serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -m http.server --directory ${feeds} --bind ${net.internet.host} ${toString net.internet.listsPort}";
+        wants = [ "network-online.target" ];
+        after = [ "network-online.target" ];
+        startLimitIntervalSec = 0;
+        serviceConfig = {
+          ExecStart = "${pkgs.python3}/bin/python3 -m http.server --directory ${feeds} --bind ${net.internet.host} ${toString net.internet.listsPort}";
+          Restart = "on-failure";
+          RestartSec = 1;
+        };
       };
       environment.systemPackages = with pkgs; [
         curl
