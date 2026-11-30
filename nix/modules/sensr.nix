@@ -1213,7 +1213,26 @@ in
     };
     systemd.paths.sensr-dnsbl = {
       wantedBy = [ "multi-user.target" ];
-      pathConfig.PathChanged = "${runtimeDir}/unbound/sensr-dns.json";
+      pathConfig = {
+        PathChanged = "${runtimeDir}/unbound/sensr-dns.json";
+        Unit = "sensr-dnsbl-config.service";
+      };
+    };
+    # A new configuration (a custom entry, say) applies at once even while
+    # the refresh waits out RestartSec after a list it could not download:
+    # a plain start would join that wait. A refresh that is running is left
+    # to finish; it notices the change itself and runs again.
+    systemd.services.sensr-dnsbl-config = {
+      description = "sensr DNS blocklist refresh for a new configuration";
+      unitConfig.ConditionPathExists = "${runtimeDir}/unbound/sensr-dns.json";
+      path = [ config.systemd.package ];
+      serviceConfig.Type = "oneshot";
+      script = ''
+        case "$(systemctl show -P SubState sensr-dnsbl.service)" in
+          auto-restart*) systemctl restart --no-block sensr-dnsbl.service ;;
+          *) systemctl start --no-block sensr-dnsbl.service ;;
+        esac
+      '';
     };
     systemd.services.sensr-dns-watch = {
       description = "sensr DHCP lease registration and resolver statistics";
