@@ -119,7 +119,9 @@ pub fn time_ticks(t0: i64, t1: i64, offset: i64) -> Vec<i64> {
     if t1 <= t0 || t1 - t0 > DAY {
         return Vec::new();
     }
-    let margin = (t1 - t0) * 6 / 100;
+    // Rounded up: rounded down, a span under 17 s has no margin and a tick can sit on
+    // either end, its label half off the chart (and past a phone's screen).
+    let margin = ((t1 - t0) * 6 + 99) / 100;
     let (lo, hi) = (t0 + margin, t1 - margin);
     let ticks = move |step: i64| {
         let first = (lo + offset).div_euclid(step) * step - offset;

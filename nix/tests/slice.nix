@@ -500,12 +500,16 @@ pkgs.testers.runNixOSTest {
 
             with subtest("Insight: a download counts as active minutes of its host's service"):
                 # A known root password for the API (bcrypt of "opnsense", as
-                # in agent-api.nix); the fixture's hash is synthetic.
+                # in agent-api.nix); the fixture's hash is synthetic. The
+                # fixture's root also has a TOTP seed, and a user with OTP on
+                # needs password+code, so basic auth with the bare password
+                # would answer 401: switch OTP off for this check.
                 users = json.loads(router.succeed("sensr config get system.users --json"))
                 root_id = next(k for k, u in users.items() if u.get("name") == "root")
                 router.succeed(
                     f"sensr config set system.users.{root_id}.password_hash {shlex.quote(ROOT_HASH)}"
-                    " && sensr config commit -m 'slice: a known root password for the API'"
+                    f" && sensr config set system.users.{root_id}.otp_enabled false"
+                    " && sensr config commit -m 'slice: a known root password (no OTP) for the API'"
                 )
                 # The override first, so the catalogue match is deterministic;
                 # insight on makes Unbound stream dnstap to sensr-insight.

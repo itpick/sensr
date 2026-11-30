@@ -1284,6 +1284,11 @@ fn time_ticks_fall_on_round_local_times() {
         [T - 3_000, T - 2_100, T - 1_200, T - 300]
     );
     assert!(time_ticks(T, T, 0).is_empty());
+    // A few seconds of samples (a chart that just started): 6 % of the span is under
+    // a second, and the ends still get no tick, or a label would hang off the chart.
+    assert_eq!(time_ticks(T - 10, T, 0), [T - 5]);
+    assert_eq!(time_ticks(T - 7, T, 0), [T - 5]);
+    assert_eq!(time_ticks(T, T + 16, 0), [T + 5, T + 10, T + 15]);
     assert_eq!(clock(T + 3_723, 0, false), "01:02");
     assert_eq!(clock(T + 3_723, 0, true), "01:02:03");
     assert_eq!(clock(T, 3_600, false), "01:00");
