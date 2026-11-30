@@ -4,6 +4,9 @@ ignore = [
   # Unmaintained, no vulnerability; a proc-macro dependency of leptos 0.8 (either_of, tachys).
   # Drop once leptos moves off it (tracked for the leptos 0.9 migration, docs/PLAN.md).
   { id = "RUSTSEC-2024-0436", reason = "paste: unmaintained, compile-time only, via leptos" },
+  # Unmaintained, no vulnerability; only reached through ritsp-ltv (SAML X.509 time handling),
+  # which exposes chrono types in its public API. Drop once ritsp-ltv moves to `time`/`jiff`.
+  { id = "RUSTSEC-2026-0543", reason = "chrono: unmaintained, via risaml -> ribergshamra -> ritsp-ltv" },
 ]
 
 [licenses]
