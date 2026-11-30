@@ -205,10 +205,18 @@ pkgs.testers.runNixOSTest {
           synchronization.local-stratum = 1;
         };
       };
+      # It binds the internet address, which may not be up yet at
+      # network.target (EADDRNOTAVAIL): wait for it, and retry.
       systemd.services.feeds = {
         wantedBy = [ "multi-user.target" ];
-        after = [ "network.target" ];
-        serviceConfig.ExecStart = "${pkgs.python3}/bin/python3 -m http.server --directory ${feeds} --bind ${net.internet.host} ${toString net.internet.listsPort}";
+        wants = [ "network-online.target" ];
+        after = [ "network-online.target" ];
+        startLimitIntervalSec = 0;
+        serviceConfig = {
+          ExecStart = "${pkgs.python3}/bin/python3 -m http.server --directory ${feeds} --bind ${net.internet.host} ${toString net.internet.listsPort}";
+          Restart = "on-failure";
+          RestartSec = 1;
+        };
       };
       environment.systemPackages = with pkgs; [
         curl
@@ -500,12 +508,16 @@ pkgs.testers.runNixOSTest {
 
             with subtest("Insight: a download counts as active minutes of its host's service"):
                 # A known root password for the API (bcrypt of "opnsense", as
-                # in agent-api.nix); the fixture's hash is synthetic.
+                # in agent-api.nix); the fixture's hash is synthetic. The
+                # fixture's root also has a TOTP seed, and a user with OTP on
+                # needs password+code, so basic auth with the bare password
+                # would answer 401: switch OTP off for this check.
                 users = json.loads(router.succeed("sensr config get system.users --json"))
                 root_id = next(k for k, u in users.items() if u.get("name") == "root")
                 router.succeed(
                     f"sensr config set system.users.{root_id}.password_hash {shlex.quote(ROOT_HASH)}"
-                    " && sensr config commit -m 'slice: a known root password for the API'"
+                    f" && sensr config set --json system.users.{root_id}.otp_enabled false"
+                    " && sensr config commit -m 'slice: a known root password (no OTP) for the API'"
                 )
                 # The override first, so the catalogue match is deterministic;
                 # insight on makes Unbound stream dnstap to sensr-insight.
@@ -602,11 +614,15 @@ pkgs.testers.runNixOSTest {
                 out = lan.succeed("dig +short @${net.lan.router} x.ads.example.net AAAA")
                 assert out.strip() == "::", out
                 # The allowlisted name inside the blocked subtree is not blocked.
-                out = lan.succeed("dig +short @${net.lan.router} ok.ads.example.net A")
-                assert out.strip() != "0.0.0.0", out
+                # A blocked name is answered from local data at once; one that
+                # is not goes out to recurse, and the slice has no root servers,
+                # so it times out: either way it must not be 0.0.0.0.
+                def not_blocked(name):
+                    out = lan.execute(f"dig +short +time=2 +tries=1 @${net.lan.router} {name} A")[1]
+                    assert "0.0.0.0" not in out, f"{name}: {out!r}"
+                not_blocked("ok.ads.example.net")
                 # Exact entries block only the name itself.
-                out = lan.succeed("dig +short @${net.lan.router} sub.tracker.example.org A")
-                assert out.strip() != "0.0.0.0", out
+                not_blocked("sub.tracker.example.org")
                 # Local and forwarded names are untouched.
                 assert lan.succeed("dig +short @${net.lan.router} nas.home.example A").strip() == NAS
                 assert lan.succeed("dig +short @${net.lan.router} www.internet.example A").strip() == INTERNET
