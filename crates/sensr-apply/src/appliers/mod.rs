@@ -14,14 +14,17 @@
 pub mod convert;
 pub mod dns_runtime;
 pub mod emergency;
+pub mod guard;
 pub mod insight;
 pub mod interfaces;
 pub mod kea;
 pub mod nft;
 pub mod ntp;
+pub mod portscan;
 pub mod qdisc;
 pub mod suricata;
 pub mod sysctl;
+pub mod timezone;
 pub mod unbound;
 pub mod wireguard;
 
@@ -49,6 +52,8 @@ pub struct SliceModels {
     pub wireguard: wireguard::WireguardModel,
     /// Time service (`None`: no time servers configured).
     pub ntp: Option<ntp::NtpModel>,
+    /// System time zone (`None`: leave it as it is).
+    pub timezone: Option<String>,
 }
 
 /// Failure to build the slice plan.

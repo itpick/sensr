@@ -1455,6 +1455,723 @@ pub fn IdsAlertsPage() -> impl IntoView {
     }
 }
 
+// ------------------------------------------------------------ Services › Port Scanner
+
+/// Services › Port Scanner: New scan, the queue (with Cancel), every device's latest scan
+/// (with Scan now) and the range scans, then the settings and the devices never scanned.
+/// Server-rendered with plain forms that come back here (see
+/// [`crate::portscan::PortscanQuery`]).
+#[component]
+pub fn PortscanPage() -> impl IntoView {
+    let q = use_query_map().get_untracked();
+    let q = crate::portscan::PortscanQuery::from_query(|k| q.get(k));
+    let load = move || {
+        let q = q.clone();
+        Suspend::new(async move {
+            match crate::actions::portscan_page().await {
+                Ok(p) => portscan_body(p, &q),
+                Err(e) => load_error(e),
+            }
+        })
+    };
+    view! {
+        <p class="intro">"The port scanner finds what each device offers on the network: every TCP port, the well-known UDP services, and what each service says about itself (names, versions, page titles, certificates). It scans a device once when it first appears, and whenever you ask."</p>
+        <Suspense fallback=|| ()>{load}</Suspense>
+        <SettingsForm<PortscanSettings> title="Settings"/>
+        <Grid<PortscanExclude> title="Never scanned"/>
+    }
+}
+
+/// The Port Scanner page's cards for `p`, with the message `q` came back with. Device text
+/// is rendered as text only.
+pub fn portscan_body(
+    p: crate::portscan::PortscanView,
+    q: &crate::portscan::PortscanQuery,
+) -> AnyView {
+    use crate::islands::{chip_view, dotted, ports_items};
+    let can = p.can_scan;
+    let message = q.message().map(|(bad, m)| {
+        if bad {
+            view! { <p class="field-error" role="alert">{m}</p> }.into_any()
+        } else {
+            view! { <p class="notice" role="status">{m}</p> }.into_any()
+        }
+    });
+    let new_scan = can.then(|| {
+        view! {
+            <section class="card" aria-labelledby="ps-new">
+                <h2 id="ps-new">"New scan"</h2>
+                <form method="post" action="/ui/fn/portscan_submit" class="scan-form">
+                    <div class="field-stack">
+                        <label for="ps-target">"Address, network or range"</label>
+                        <input id="ps-target" name="target" type="text" required spellcheck="false"
+                            placeholder="192.168.1.20, 192.168.1.0/24 or 192.168.1.10-40" value=q.target.clone()/>
+                    </div>
+                    <label class="check">
+                        <input type="checkbox" name="public_ok" value="on"/>
+                        " Scan addresses outside the local networks"
+                    </label>
+                    <label class="check">
+                        <input type="checkbox" name="include_excluded" value="on"/>
+                        " Include excluded devices (Never scanned)"
+                    </label>
+                    <div class="filter-actions">
+                        <button type="submit" class="btn btn-primary">"Scan"</button>
+                    </div>
+                </form>
+                {message}
+                {scan_anyway(q, None)}
+            </section>
+        }
+    });
+    let cancel = move |id: u64, what: &str| {
+        can.then(|| {
+            view! {
+                <form method="post" action="/ui/fn/portscan_cancel_form" class="row-actions">
+                    <input type="hidden" name="job_id" value=id.to_string()/>
+                    <button type="submit" class="btn btn-sm" aria-label=format!("Cancel the scan of {what}")>"Cancel"</button>
+                </form>
+            }
+        })
+    };
+    let queue = if let Some(n) = &p.note {
+        view! { <p class="field-error" role="alert">{n.clone()}</p> }.into_any()
+    } else if p.jobs.is_empty() {
+        view! { <p class="muted">"Nothing is being scanned."</p> }.into_any()
+    } else {
+        let rows = p
+            .jobs
+            .iter()
+            .map(|j| {
+                view! {
+                    <tr>
+                        <td class="num">{j.target.clone()}</td>
+                        <td>{j.kind.clone()}</td>
+                        <td>{j.progress.clone()}</td>
+                        <td class="col-actions">{cancel(j.job_id, &j.target)}</td>
+                    </tr>
+                }
+            })
+            .collect_view();
+        view! {
+            <div class="table-wrap">
+                <table class="scan-queue">
+                    <caption class="sr-only">"Running and queued scans"</caption>
+                    <thead><tr>
+                        <th scope="col">"Target"</th><th scope="col">"Kind"</th>
+                        <th scope="col">"Progress"</th>
+                        <th scope="col" class="col-actions"><span class="sr-only">"Actions"</span></th>
+                    </tr></thead>
+                    <tbody>{rows}</tbody>
+                </table>
+            </div>
+        }
+        .into_any()
+    };
+    let devices = p
+        .devices
+        .iter()
+        .map(|d| {
+            let scan = (can && !d.ports.scanning)
+                .then_some(())
+                .and(d.ipv4.clone())
+                .map(|ip| {
+                    view! {
+                        <form method="post" action="/ui/fn/portscan_submit" class="row-actions">
+                            <input type="hidden" name="target" value=ip/>
+                            <input type="hidden" name="mac" value=d.mac.clone()/>
+                            <button type="submit" class="btn btn-sm" aria-label=format!("Scan now: {}", d.name)>"Scan now"</button>
+                        </form>
+                    }
+                });
+            let items = ports_items(&d.ports, &d.key);
+            let none = items.is_empty().then_some("not scanned");
+            view! {
+                <tr>
+                    <td><a href=crate::runtime::host_href(&d.key)>{d.name.clone()}</a></td>
+                    <td class="num">{d.ipv4.clone().unwrap_or_default()}</td>
+                    <td class="muted">{dotted(items)}{none}</td>
+                    <td class="col-actions">{scan}</td>
+                </tr>
+            }
+        })
+        .collect_view();
+    let ranges = p
+        .ranges
+        .iter()
+        .map(|j| {
+            let results = j
+                .results
+                .iter()
+                .map(|x| {
+                    let none = x.open.is_empty().then_some("nothing open");
+                    let ports = dotted(x.open.iter().map(chip_view).collect());
+                    view! { <li><span class="num">{x.address.clone()}</span>": "{ports}{none}</li> }
+                })
+                .collect_view();
+            view! {
+                <tr>
+                    <td class="num">{j.target.clone()}</td>
+                    <td class="num">{j.started.clone()}</td>
+                    <td>{j.status.clone()}</td>
+                    <td class="num">{j.alive}</td>
+                    <td><ul class="range-results">{results}</ul></td>
+                </tr>
+            }
+        })
+        .collect_view();
+    // without New scan, the message goes on its own
+    let message = (!can).then(|| q.message()).flatten().map(|(_, m)| {
+        view! { <section class="card"><p class="field-error" role="alert">{m}</p></section> }
+    });
+    view! {
+        {new_scan}
+        {message}
+        <section class="card" aria-labelledby="ps-queue">
+            <h2 id="ps-queue">"Running"</h2>
+            {queue}
+            <p><a class="btn btn-sm" href="/ui/portscan">"Refresh"</a></p>
+        </section>
+        <section class="card">
+            <div class="table-wrap">
+                <table class="device-scans">
+                    <caption>"Device scans"</caption>
+                    <thead><tr>
+                        <th scope="col">"Device"</th><th scope="col">"Address"</th>
+                        <th scope="col">"Open ports"</th>
+                        <th scope="col" class="col-actions"><span class="sr-only">"Actions"</span></th>
+                    </tr></thead>
+                    <tbody>{devices}</tbody>
+                </table>
+            </div>
+        </section>
+        <section class="card">
+            <div class="table-wrap">
+                <table class="range-scans">
+                    <caption>"Range scans"</caption>
+                    <thead><tr>
+                        <th scope="col">"Target"</th><th scope="col">"Started (UTC)"</th>
+                        <th scope="col">"Status"</th><th scope="col">"Alive"</th>
+                        <th scope="col">"Results"</th>
+                    </tr></thead>
+                    <tbody>{ranges}</tbody>
+                </table>
+            </div>
+        </section>
+    }
+    .into_any()
+}
+
+// ------------------------------------------------------------ Services › Runtime Guard
+
+/// Services › Runtime Guard: status (with the kill switch), the rules with the add/edit
+/// form, the events and the packs. Server-rendered with plain forms that come back here
+/// (see [`crate::guard::GuardQuery`]).
+#[component]
+pub fn GuardPage() -> impl IntoView {
+    let q = use_query_map().get_untracked();
+    let q = crate::guard::GuardQuery::from_query(|k| q.get(k));
+    let load = move || {
+        let q = q.clone();
+        Suspend::new(async move {
+            match crate::actions::guard_page(
+                q.hook.clone(),
+                q.q.clone(),
+                q.range.clone(),
+                q.offset,
+                q.edit.clone(),
+            )
+            .await
+            {
+                Ok(p) => guard_body(p, &q),
+                Err(e) => load_error(e),
+            }
+        })
+    };
+    view! {
+        <p class="intro">"The runtime guard watches what programs on the router do — programs started, connections made, sockets opened for listening, files written, privilege changes, kernel modules and bpf() — and records or blocks what a rule matches. New rules only record (alert); a rule that blocks has to be confirmed after it is applied."</p>
+        <Suspense fallback=|| ()>{load}</Suspense>
+    }
+}
+
+/// The rule form's fields from `fields` (the model), as plain inputs named by their path
+/// and filled from `inputs`; `invalid` fields get their message. The Action field's help is
+/// the Block warning, which the stylesheet shows only while Block is chosen.
+fn plain_fields(
+    fields: &'static [crate::form::FieldSpec],
+    inputs: &crate::form::Inputs,
+    invalid: &[String],
+    form_id: &str,
+) -> impl IntoView + use<> {
+    use crate::form::FieldKind;
+    fields
+        .iter()
+        .map(|f| {
+            let id = f.dom_id(form_id);
+            let help_id = format!("{id}-help");
+            let err_id = format!("{id}-err");
+            let err = invalid
+                .iter()
+                .any(|p| p == f.path)
+                .then(|| crate::guard::invalid_message(f.path));
+            let mut described = Vec::new();
+            if !f.help.is_empty() {
+                described.push(help_id.clone());
+            }
+            if err.is_some() {
+                described.push(err_id.clone());
+            }
+            let described = (!described.is_empty()).then(|| described.join(" "));
+            let invalid_attr = err.map(|_| "true");
+            let cur = inputs.get(f.path).cloned().unwrap_or_default();
+            let input = match f.kind {
+                FieldKind::Checkbox => view! {
+                    <input type="checkbox" name=f.path id=id.clone() value="on" checked=cur == "true"
+                        aria-describedby=described aria-invalid=invalid_attr/>
+                }
+                .into_any(),
+                FieldKind::Select(options) => view! {
+                    <select name=f.path id=id.clone() required=f.required
+                        aria-describedby=described aria-invalid=invalid_attr>
+                        {options.iter().map(|(v, l)| view! {
+                            <option value=*v selected=cur == *v>{*l}</option>
+                        }).collect_view()}
+                    </select>
+                }
+                .into_any(),
+                _ => view! {
+                    <input type="text" name=f.path id=id.clone() value=cur spellcheck="false"
+                        aria-describedby=described aria-invalid=invalid_attr/>
+                }
+                .into_any(),
+            };
+            let help_class = if f.path == "action" {
+                "help confirm-warn"
+            } else {
+                "help"
+            };
+            let check = matches!(f.kind, FieldKind::Checkbox);
+            view! {
+                <div class="field" class:field-check=check class:has-error=err.is_some()>
+                    <label for=id.clone()>{f.label}</label>
+                    <div class="control">
+                        {input}
+                        {(!f.help.is_empty()).then(|| view! { <p class=help_class id=help_id.clone()>{f.help}</p> })}
+                        {err.map(|m| view! { <p class="field-error" id=err_id.clone()>{m}</p> })}
+                    </div>
+                </div>
+            }
+        })
+        .collect_view()
+}
+
+/// The Runtime Guard page's cards for `p`, with the message `q` came back with. Process
+/// and device text is rendered as text only.
+pub fn guard_body(p: crate::guard::GuardView, q: &crate::guard::GuardQuery) -> AnyView {
+    use crate::guard::{BOOT_FILE, GuardRuleForm, HOOKS, PER_PAGE, RANGES, hook_label, hook_name};
+    let can = p.can_write;
+    let message = q.message().map(|(bad, m)| {
+        if bad {
+            view! { <p class="field-error" role="alert">{m}</p> }.into_any()
+        } else {
+            view! { <p class="notice" role="status">{m}</p> }.into_any()
+        }
+    });
+    let confirm = p.confirm.clone().map(|c| {
+        let heading = if q.imposed {
+            q.confirm_heading()
+        } else {
+            "A change is waiting for confirmation".to_owned()
+        };
+        view! {
+            <section class="card card-warn" aria-labelledby="guard-confirm">
+                <h2 id="guard-confirm">{heading}</h2>
+                <p>{format!(
+                    "Revision {} is on probation: it rolls back in {} s unless you confirm it.",
+                    c.revision, c.seconds_left
+                )}</p>
+                {can.then(|| view! {
+                    <form method="post" action="/ui/fn/guard_confirm_form" class="row-actions">
+                        <button type="submit" class="btn btn-primary">"Confirm"</button>
+                    </form>
+                })}
+            </section>
+        }
+    });
+
+    // the daemon's own window: the kill switch off, or released held rules
+    let blocks_confirm = p.status.pending.clone().map(|w| {
+        view! {
+            <section class="card card-warn" aria-labelledby="guard-blocks-confirm">
+                <h2 id="guard-blocks-confirm">"Blocking again: waiting for confirmation"</h2>
+                <p>{w.text()}</p>
+                {can.then(|| view! {
+                    <form method="post" action="/ui/fn/guard_blocks_confirm_form" class="row-actions">
+                        <button type="submit" class="btn btn-primary">"Confirm"</button>
+                    </form>
+                })}
+            </section>
+        }
+    });
+
+    // ---- status
+    let st = &p.status;
+    let up = st.note.is_none();
+    let kill_form = (can && up).then(|| {
+        let (to, label) = if st.kill_switch {
+            ("off", "Turn kill switch off")
+        } else {
+            ("on", "Turn kill switch on")
+        };
+        view! {
+            <form method="post" action="/ui/fn/guard_kill_switch_form">
+                <input type="hidden" name="on" value=to/>
+                <button type="submit" class="btn btn-sm">{label}</button>
+            </form>
+        }
+    });
+    let yes = |b: bool| if b { "yes" } else { "no" };
+    let status_dl = up.then(|| {
+        view! {
+            <dl class="guard-status">
+                <dt>"Daemon"</dt>
+                <dd>{if st.running { "running" } else { "running, nothing loaded" }}</dd>
+                <dt>"Enforcing"</dt>
+                <dd>{yes(st.enforcing)}{st.reason.clone().map(|r| view! { <span class="muted">{format!(" — {r}")}</span> })}</dd>
+                <dt>"Kill switch"</dt>
+                <dd>
+                    {if st.kill_switch { "on: nothing is blocked, alerts only" } else { "off" }}
+                    {kill_form}
+                    {st.kill_switch.then(|| view! {
+                        <p class="help">{format!(
+                            "While the file {BOOT_FILE} is on the SD card the switch stays on: remove the file to let rules block again."
+                        )}</p>
+                    })}
+                </dd>
+                <dt>"Kernel lockdown"</dt>
+                <dd>{st.lockdown.clone()}</dd>
+                <dt>"Dropped events"</dt>
+                <dd>{format!(
+                    "{} kernel buffer full · {} over the rate cap · {} blocked not recorded",
+                    st.dropped_kernel, st.dropped_rate, st.dropped_blocked
+                )}</dd>
+            </dl>
+        }
+    });
+    let note = st.note.clone().map(|n| {
+        view! { <p class="field-error" role="alert">{n}". The configured rules are listed, every one inactive."</p> }
+    });
+    let apply = (can && p.staged).then(|| {
+        let sections = p.staged_sections.join(", ");
+        view! {
+            <form method="post" action="/ui/fn/guard_apply_form" class="scan-form">
+                <p>{format!(
+                    "Staged changes not applied yet: {sections}. Apply changes applies all of them, not only the guard's."
+                )}</p>
+                <button type="submit" class="btn btn-primary">"Apply changes"</button>
+            </form>
+        }
+    });
+
+    // ---- rules
+    let rule_rows = p
+        .rules
+        .iter()
+        .map(|r| {
+            let name = if r.description.is_empty() {
+                "(no description)".to_owned()
+            } else {
+                r.description.clone()
+            };
+            let actions = r.key.clone().filter(|_| can).map(|k| {
+                let edit = format!("/ui/guard?edit={}#guard-rule-form", url_encode(&k));
+                view! {
+                    <a class="btn btn-sm" href=edit aria-label=format!("Edit rule: {name}")>"Edit"</a>
+                    <form method="post" action="/ui/fn/guard_rule_delete" class="row-actions">
+                        <input type="hidden" name="key" value=k/>
+                        <button type="submit" class="btn btn-sm" aria-label=format!("Delete rule: {name}")>"Delete"</button>
+                    </form>
+                }
+            });
+            let state = if r.active { "active" } else { "inactive" };
+            let held = r.held.then(|| {
+                view! { " "<span class="pill pill-info">"held as an alert: a new block rule from a pack update"</span> }
+            });
+            let hook = if r.hook.is_empty() {
+                "—".to_owned()
+            } else {
+                hook_name(&r.hook)
+            };
+            view! {
+                <tr>
+                    <td>{name.clone()}</td>
+                    <td>{r.pack.clone().unwrap_or_default()}</td>
+                    <td>{hook}</td>
+                    <td class="muted">{r.process.clone()}</td>
+                    <td>{r.target.clone()}</td>
+                    <td>{r.action.clone()}</td>
+                    <td>
+                        <span class=if r.active { "pill pill-on" } else { "pill pill-warn" }>{state}</span>
+                        {r.reason.clone().map(|x| view! { " "<span class="muted">{x}</span> })}
+                        {r.change_text().map(|x| view! { " "<span class="pill pill-info">{x}</span> })}
+                        {held}
+                    </td>
+                    <td class="num">{r.hits}</td>
+                    <td class="col-actions">{actions}</td>
+                </tr>
+            }
+        })
+        .collect_view();
+    let rules_empty = p
+        .rules
+        .is_empty()
+        .then(|| view! { <p class="muted">"No rules yet."</p> });
+    let release = (can && up && st.held > 0).then(|| {
+        view! {
+            <form method="post" action="/ui/fn/guard_release_form" class="scan-form">
+                <p>{format!(
+                    "A pack update brought {} that runs as an alert until you release it. Released, it blocks; confirm within 2 minutes or it goes back to an alert. Setting the rule's action in the pack's rule overrides also ends the hold.",
+                    if st.held == 1 { "1 block rule".to_owned() } else { format!("{} block rules", st.held) }
+                )}</p>
+                <button type="submit" class="btn">"Release held rules"</button>
+            </form>
+        }
+    });
+    let rule_form = can.then(|| {
+        let fields = <GuardRuleForm as crate::form::FormModel>::fields();
+        let (key, inputs) = match &p.edit {
+            Some(e) => (Some(e.key.clone()), e.inputs.clone()),
+            None => (
+                None,
+                crate::form::to_inputs(
+                    fields,
+                    &serde_json::to_value(GuardRuleForm::default()).unwrap_or_default(),
+                ),
+            ),
+        };
+        let editing = key.is_some();
+        view! {
+            <form method="post" action="/ui/fn/guard_rule_submit" id="guard-rule-form" class="guard-rule-form">
+                <h3>{if editing { "Edit rule" } else { "Add rule" }}</h3>
+                {key.map(|k| view! { <input type="hidden" name="key" value=k/> })}
+                {plain_fields(fields, &inputs, &q.invalid, "guard-rule")}
+                <div class="filter-actions">
+                    <button type="submit" class="btn btn-primary">{if editing { "Save rule" } else { "Add rule" }}</button>
+                    {editing.then(|| view! { <a class="btn" href="/ui/guard">"Cancel"</a> })}
+                </div>
+            </form>
+        }
+    });
+
+    // ---- events
+    let ev = &p.events;
+    let hook_options = std::iter::once(("", "All hooks".to_owned()))
+        .chain(HOOKS.iter().map(|(v, _)| (*v, hook_label(v))))
+        .map(|(v, l)| {
+            let sel = q.hook.as_deref().unwrap_or("") == v;
+            view! { <option value=v selected=sel>{l}</option> }
+        })
+        .collect_view();
+    let range_options = RANGES
+        .iter()
+        .map(|(v, l, _)| view! { <option value=*v selected=q.range == *v>{*l}</option> })
+        .collect_view();
+    let event_rows = ev
+        .rows
+        .iter()
+        .map(|e| {
+            view! {
+                <tr>
+                    <td class="num">{e.time.clone()}</td>
+                    <td>{hook_name(&e.hook)}</td>
+                    <td>{if e.blocked { "blocked" } else { "alert" }}</td>
+                    <td>{e.rule.clone()}</td>
+                    <td>{e.exe.clone()}<span class="muted">{format!(" pid {} · uid {}", e.pid, e.uid)}</span></td>
+                    <td>{e.target.clone()}</td>
+                    <td>{e.unit.clone()}</td>
+                    <td class="num">{e.count}</td>
+                </tr>
+            }
+        })
+        .collect_view();
+    let href = |offset: u32| {
+        let qs = q.filter_query(offset);
+        if qs.is_empty() {
+            "/ui/guard#guard-events".to_owned()
+        } else {
+            format!("/ui/guard?{qs}#guard-events")
+        }
+    };
+    let shown = u32::try_from(ev.rows.len()).unwrap_or(0);
+    let pages = (ev.total > 0).then(|| {
+        let newer = (ev.offset > 0)
+            .then(|| view! { <a class="btn btn-sm" href=href(ev.offset.saturating_sub(PER_PAGE))>"Newer"</a> });
+        let older = (u64::from(ev.offset) + u64::from(shown) < ev.total)
+            .then(|| view! { <a class="btn btn-sm" href=href(ev.offset + PER_PAGE)>"Older"</a> });
+        view! {
+            <nav class="filter-actions" aria-label="Event pages">
+                <span class="muted">{format!(
+                    "{}–{} of {}",
+                    ev.offset + u32::from(shown > 0),
+                    ev.offset + shown,
+                    ev.total
+                )}</span>
+                {newer}
+                {older}
+            </nav>
+        }
+    });
+    let events_table = if let Some(n) = &ev.note {
+        view! { <p class="field-error" role="alert">{n.clone()}</p> }.into_any()
+    } else if !ev.available {
+        view! { <p class="muted">"No events yet. They appear once sensr-guard has recorded its first match."</p> }.into_any()
+    } else if ev.rows.is_empty() {
+        view! { <p class="muted">"No events match the filter."</p> }.into_any()
+    } else {
+        view! {
+            <div class="table-wrap">
+                <table class="guard-events">
+                    <caption class="sr-only">"Events"</caption>
+                    <thead><tr>
+                        <th scope="col">"Time"</th><th scope="col">"Watch"</th>
+                        <th scope="col">"Outcome"</th><th scope="col">"Rule"</th>
+                        <th scope="col">"Program"</th><th scope="col">"Target"</th>
+                        <th scope="col">"Service"</th><th scope="col">"Count"</th>
+                    </tr></thead>
+                    <tbody>{event_rows}</tbody>
+                </table>
+            </div>
+            {pages}
+        }
+        .into_any()
+    };
+
+    // ---- packs
+    let pack_rows = p
+        .packs
+        .iter()
+        .map(|k| {
+            let toggle = can.then(|| {
+                let (to, label) = if k.enabled {
+                    ("off", "Turn off")
+                } else {
+                    ("on", "Turn on")
+                };
+                view! {
+                    <form method="post" action="/ui/fn/guard_pack_form" class="row-actions">
+                        <input type="hidden" name="name" value=k.name.clone()/>
+                        <input type="hidden" name="enabled" value=to/>
+                        <button type="submit" class="btn btn-sm" aria-label=format!("{label} pack {}", k.name)>{label}</button>
+                    </form>
+                }
+            });
+            view! {
+                <tr>
+                    <td>{k.name.clone()}</td>
+                    <td class="num">{k.version.clone()}</td>
+                    <td>{k.source.clone()}</td>
+                    <td>{if k.verified { "verified" } else { "not verified" }}</td>
+                    <td>{if k.active { "active" } else { "inactive" }}</td>
+                    <td class="muted">{k.reason.clone().unwrap_or_default()}{(!k.enabled).then_some(" (turned off)")}</td>
+                    <td class="col-actions">{toggle}</td>
+                </tr>
+            }
+        })
+        .collect_view();
+    let packs_table = if p.packs.is_empty() {
+        view! { <p class="muted">"No packs loaded."</p> }.into_any()
+    } else {
+        view! {
+            <div class="table-wrap">
+                <table class="guard-packs">
+                    <caption class="sr-only">"Packs"</caption>
+                    <thead><tr>
+                        <th scope="col">"Pack"</th><th scope="col">"Version"</th>
+                        <th scope="col">"Source"</th><th scope="col">"Signature"</th>
+                        <th scope="col">"State"</th><th scope="col">"Reason"</th>
+                        <th scope="col" class="col-actions"><span class="sr-only">"Actions"</span></th>
+                    </tr></thead>
+                    <tbody>{pack_rows}</tbody>
+                </table>
+            </div>
+        }
+        .into_any()
+    };
+    let check = p.can_check.then(|| {
+        view! {
+            <form method="post" action="/ui/fn/guard_check_packs_form">
+                <button type="submit" class="btn">"Check for pack updates"</button>
+            </form>
+        }
+    });
+    let checked = q.checked.as_ref().filter(|l| !l.is_empty()).map(|lines| {
+        let items = lines
+            .iter()
+            .map(|l| view! { <li>{l.message()}</li> })
+            .collect_view();
+        view! { <ul class="pack-checks" role="status">{items}</ul> }
+    });
+
+    view! {
+        {message}
+        {confirm}
+        {blocks_confirm}
+        <section class="card" aria-labelledby="guard-status">
+            <h2 id="guard-status">"Status"</h2>
+            {note}
+            {status_dl}
+            {apply}
+        </section>
+        <section class="card" aria-labelledby="guard-rules">
+            <h2 id="guard-rules">"Rules"</h2>
+            {rules_empty}
+            {release}
+            <div class="table-wrap">
+                <table class="guard-rules">
+                    <caption class="sr-only">"Rules"</caption>
+                    <thead><tr>
+                        <th scope="col">"Rule"</th><th scope="col">"Pack"</th>
+                        <th scope="col">"Watch"</th><th scope="col">"Program"</th>
+                        <th scope="col">"Target"</th><th scope="col">"Action"</th>
+                        <th scope="col">"State"</th><th scope="col">"Hits"</th>
+                        <th scope="col" class="col-actions"><span class="sr-only">"Actions"</span></th>
+                    </tr></thead>
+                    <tbody>{rule_rows}</tbody>
+                </table>
+            </div>
+            {rule_form}
+        </section>
+        <section class="card" aria-labelledby="guard-events">
+            <h2 id="guard-events">"Events"</h2>
+            <form method="get" action="/ui/guard" class="scan-form" role="search" aria-label="Filter events">
+                <div class="field-stack">
+                    <label for="guard-ev-hook">"Watch"</label>
+                    <select id="guard-ev-hook" name="hook">{hook_options}</select>
+                </div>
+                <div class="field-stack">
+                    <label for="guard-ev-q">"Program, target or service"</label>
+                    <input id="guard-ev-q" name="q" type="search" spellcheck="false" value=q.q.clone()/>
+                </div>
+                <div class="field-stack">
+                    <label for="guard-ev-range">"Time"</label>
+                    <select id="guard-ev-range" name="range">{range_options}</select>
+                </div>
+                <div class="filter-actions">
+                    <button type="submit" class="btn">"Filter"</button>
+                </div>
+            </form>
+            {events_table}
+        </section>
+        <section class="card" aria-labelledby="guard-packs">
+            <h2 id="guard-packs">"Packs"</h2>
+            {packs_table}
+            {check}
+            {checked}
+        </section>
+    }
+    .into_any()
+}
+
 // ------------------------------------------------------------ Reporting › Insight
 
 fn insight_url(range: &str, host: Option<&str>) -> String {
@@ -1749,6 +2466,8 @@ pub struct HostQuery {
     pub saved: Option<String>,
     /// The override editor's refusal.
     pub error: Option<String>,
+    /// What Scan now came back with (`scan_`-prefixed keys).
+    pub scan: crate::portscan::PortscanQuery,
 }
 
 impl HostQuery {
@@ -1769,6 +2488,7 @@ impl HostQuery {
             edit: qm.get("edit").filter(|e| !e.is_empty()),
             saved: qm.get("saved"),
             error: qm.get("error"),
+            scan: crate::portscan::PortscanQuery::from_query(|k| qm.get(&format!("scan_{k}"))),
         }
     }
 }
@@ -2255,6 +2975,138 @@ fn override_dialog(
     .into_any()
 }
 
+/// Scan anyway, after Scan now on a device of the exclude list was refused (see
+/// [`crate::portscan::PortscanQuery::confirm_excluded`]): the same scan, confirmed. On the
+/// host page (`host`: the device's MAC) it comes back there.
+fn scan_anyway(q: &crate::portscan::PortscanQuery, host: Option<&str>) -> Option<AnyView> {
+    let (target, mac) = q.confirm_excluded()?;
+    let mac = host.map(str::to_owned).or(mac);
+    let back = host.map(|_| view! { <input type="hidden" name="back" value="host"/> });
+    let mac = mac.map(|m| view! { <input type="hidden" name="mac" value=m/> });
+    Some(
+        view! {
+            <form method="post" action="/ui/fn/portscan_submit" class="scan-anyway">
+                <input type="hidden" name="target" value=target.clone()/>
+                {mac}
+                <input type="hidden" name="confirm" value="on"/>
+                {back}
+                <button type="submit" class="btn btn-sm" aria-label=format!("Scan {target} anyway")>"Scan anyway"</button>
+            </form>
+        }
+        .into_any(),
+    )
+}
+
+/// The host page's Ports section (`#ports`): every port of the latest scan with what it
+/// said, Scan now, and the scan history, newest first. Device text is rendered as text.
+fn ports_card(d: &crate::portscan::HostPortsDetail, q: &crate::portscan::PortscanQuery) -> AnyView {
+    use sensr_scan::types::{PortState, Proto};
+    let state = |s: PortState| match s {
+        PortState::Open => "open",
+        PortState::OpenFiltered => "open|filtered",
+        PortState::Closed => "closed",
+        PortState::Filtered => "filtered",
+    };
+    let scan = match (&d.ipv4, d.can_scan && !d.scanning) {
+        _ if d.scanning => {
+            Some(view! { <p class="muted port-scanning">"scanning…"</p> }.into_any())
+        }
+        (Some(ip), true) => Some(
+            view! {
+                <form method="post" action="/ui/fn/portscan_submit" class="scan-now">
+                    <input type="hidden" name="target" value=ip.clone()/>
+                    <input type="hidden" name="mac" value=d.mac.clone()/>
+                    <input type="hidden" name="back" value="host"/>
+                    <button type="submit" class="btn btn-sm">"Scan now"</button>
+                </form>
+            }
+            .into_any(),
+        ),
+        _ => None,
+    };
+    let message = q.message().map(|(bad, m)| {
+        if bad {
+            view! { <p class="field-error" role="alert">{m}</p> }.into_any()
+        } else {
+            view! { <p class="notice" role="status">{m}</p> }.into_any()
+        }
+    });
+    let anyway = (d.can_scan && !d.scanning)
+        .then(|| scan_anyway(q, Some(&d.mac)))
+        .flatten();
+    let table = if d.ports.is_empty() {
+        let msg = if d.history.is_empty() {
+            "Not scanned yet."
+        } else {
+            "No open ports."
+        };
+        view! { <p class="muted">{msg}</p> }.into_any()
+    } else {
+        let rows = d
+            .ports
+            .iter()
+            .map(|p| {
+                let grey = p.state != PortState::Open;
+                let said = if p.state == PortState::OpenFiltered {
+                    crate::runtime::OPEN_FILTERED_TIP.to_owned()
+                } else {
+                    crate::portscan::said(&p.ident)
+                };
+                view! {
+                    <tr class:dimmed=grey>
+                        <td class="num">{p.port}</td>
+                        <td>{if p.proto == Proto::Tcp { "TCP" } else { "UDP" }}</td>
+                        <td>{state(p.state)}</td>
+                        <td>{p.service.clone().unwrap_or_default()}</td>
+                        <td class="said">{said}</td>
+                    </tr>
+                }
+            })
+            .collect_view();
+        view! {
+            <div class="table-wrap">
+                <table class="ports">
+                    <thead><tr>
+                        <th scope="col">"Port"</th><th scope="col">"Protocol"</th>
+                        <th scope="col">"State"</th><th scope="col">"Service"</th>
+                        <th scope="col">"What it said"</th>
+                    </tr></thead>
+                    <tbody>{rows}</tbody>
+                </table>
+            </div>
+        }
+        .into_any()
+    };
+    let history = (!d.history.is_empty()).then(|| {
+        let items = d
+            .history
+            .iter()
+            .map(|h| {
+                let when = fmt_time(u64::try_from(h.finished).unwrap_or(0));
+                let mut parts = vec![when, h.status.clone(), format!("{} open", h.open)];
+                parts.extend(h.changes.iter().cloned());
+                parts.push(format!("at {}", h.address));
+                view! { <li>{parts.join(" · ")}</li> }
+            })
+            .collect_view();
+        view! {
+            <h3>"History"</h3>
+            <ol class="scan-history">{items}</ol>
+        }
+    });
+    view! {
+        <section class="card hp-wide" id="ports" aria-labelledby="hp-ports">
+            <h2 id="hp-ports">"Ports"</h2>
+            {message}
+            {anyway}
+            {scan}
+            {table}
+            {history}
+        </section>
+    }
+    .into_any()
+}
+
 /// The body of a host page.
 pub fn host_page_body(p: crate::actions::HostPageData, q: HostQuery) -> AnyView {
     let range = p
@@ -2297,12 +3149,14 @@ pub fn host_page_body(p: crate::actions::HostPageData, q: HostQuery) -> AnyView 
         .into_any()
     });
     let dialog = p.draft.as_ref().map(|d| override_dialog(&p, d, &q));
+    let ports = p.ports.as_ref().map(|d| ports_card(d, &q.scan));
     view! {
         <div class="hp-grid">
             {header}
             {saved}
             {note}
             {body}
+            {ports}
         </div>
         {dialog}
     }
