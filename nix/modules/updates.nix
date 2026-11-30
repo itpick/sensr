@@ -433,6 +433,20 @@ let
         if [ "$rb_rc" != 0 ]; then
           echo "sensr-update: switching back to $prev exited $rb_rc" >&2
         fi
+        # switch-to-configuration starts only units that were active, so a
+        # daemon the bad generation left failed (DNS, DHCP) would stay down
+        # on the old one: start those again. Failures from before the update
+        # (the baseline) are left as they were.
+        local u
+        while read -r u _; do
+          case "$u" in "" | sensr-update*) continue ;; esac
+          if jq -e --arg u "$u" '.failed_units // [] | index($u)' "$work/baseline.json" >/dev/null 2>&1; then
+            continue
+          fi
+          echo "sensr-update: starting $u again (left failed by $new_label)" >&2
+          systemctl reset-failed "$u" || true
+          systemctl restart --no-block "$u" || true
+        done < <(systemctl list-units --type=service --state=failed --plain --no-legend --no-pager 'sensr-*')
         if sensr-update-health gate --baseline "$work/baseline.json" --timeout "$health_timeout" > "$work/rollback-gate.json"; then
           healthy=true
           echo "sensr-update: $prev_label passes the health gate again" >&2
