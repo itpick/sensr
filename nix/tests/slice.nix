@@ -824,7 +824,13 @@ pkgs.testers.runNixOSTest {
             hook = next(i["chain"] for i in chain if "chain" in i)
             assert hook["hook"] == "prerouting" and hook["prio"] == -450, hook
             mac = json.loads(router.succeed("ip -j link show dev igc0"))[0]["address"]
-            ll = json.loads(router.succeed("ip -6 -j addr show dev igc0 scope link"))[0]["addr_info"][0]["local"]
+            # (iproute2's JSON keeps empty entries for filtered addresses)
+            ll = next(
+                a["local"]
+                for i in json.loads(router.succeed("ip -6 -j addr show dev igc0"))
+                for a in i.get("addr_info", [])
+                if a.get("local", "").startswith("fe80:")
+            )
 
             def send(ext):
                 upstream.succeed(
