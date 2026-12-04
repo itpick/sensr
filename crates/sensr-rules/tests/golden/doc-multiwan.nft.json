@@ -34,6 +34,8 @@
 {"add":{"chain":{"family":"inet","table":"sensr","name":"output","type":"filter","hook":"output","prio":0,"policy":"drop"}}},
 {"add":{"chain":{"family":"inet","table":"sensr","name":"nat_pre","type":"nat","hook":"prerouting","prio":-100,"policy":"accept"}}},
 {"add":{"chain":{"family":"inet","table":"sensr","name":"nat_post","type":"nat","hook":"postrouting","prio":100,"policy":"accept"}}},
+{"add":{"chain":{"family":"inet","table":"sensr","name":"ip6_ext_guard","type":"filter","hook":"prerouting","prio":-450,"policy":"accept"}}},
+{"add":{"rule":{"family":"inet","table":"sensr","chain":"ip6_ext_guard","expr":[{"match":{"op":"==","left":{"meta":{"key":"iifname"}},"right":{"set":["igc0","igc2"]}}},{"match":{"op":"==","left":{"payload":{"protocol":"ip6","field":"nexthdr"}},"right":{"set":[0,43,51,60]}}},{"counter":null},{"drop":null}],"comment":"CVE-2026-139281: IPv6 leading extension header on an upstream"}}},
 {"add":{"chain":{"family":"inet","table":"sensr","name":"route_pre","type":"filter","hook":"prerouting","prio":-150,"policy":"accept"}}},
 {"add":{"chain":{"family":"inet","table":"sensr","name":"route_out","type":"route","hook":"output","prio":-150,"policy":"accept"}}},
 {"add":{"chain":{"family":"inet","table":"sensr","name":"pr_lan"}}},
