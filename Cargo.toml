@@ -39,7 +39,7 @@ aya = "0.16.0"
 axum = "0.8.9"
 base64 = "0.23.1"
 bcrypt = "0.19.3"
-blake3 = "1.8.8"
+blake3 = "1.8.9"
 chacha20poly1305 = "0.11.0"
 ciborium = "0.2.2"
 clap = { version = "4.6.10", features = ["derive"] }
