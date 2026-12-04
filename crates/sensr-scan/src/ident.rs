@@ -484,7 +484,7 @@ mod net {
     /// presents, we never trust it. Handshake signatures are still checked,
     /// so the certificate shown is the one the server holds the key for.
     static CLIENT: LazyLock<Arc<ClientConfig>> = LazyLock::new(|| {
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let verifier = Arc::new(AcceptAny(provider.signature_verification_algorithms));
         let cfg = ClientConfig::builder_with_provider(provider)
             .with_safe_default_protocol_versions()
