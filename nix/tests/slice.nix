@@ -823,8 +823,8 @@ pkgs.testers.runNixOSTest {
             chain = json.loads(router.succeed("nft -j list chain inet sensr ip6_ext_guard"))["nftables"]
             hook = next(i["chain"] for i in chain if "chain" in i)
             assert hook["hook"] == "prerouting" and hook["prio"] == -450, hook
-            link = json.loads(router.succeed("ip -6 -j addr show dev igc0 scope link"))[0]
-            mac, ll = link["address"], link["addr_info"][0]["local"]
+            mac = json.loads(router.succeed("ip -j link show dev igc0"))[0]["address"]
+            ll = json.loads(router.succeed("ip -6 -j addr show dev igc0 scope link"))[0]["addr_info"][0]["local"]
 
             def send(ext):
                 upstream.succeed(
