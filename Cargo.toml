@@ -39,12 +39,12 @@ aya = "0.16.0"
 axum = "0.8.9"
 base64 = "0.23.1"
 bcrypt = "0.19.3"
-blake3 = "1.8.8"
+blake3 = "1.8.9"
 chacha20poly1305 = "0.11.0"
 ciborium = "0.2.2"
 clap = { version = "4.6.10", features = ["derive"] }
 console_error_panic_hook = "0.1.7"
-fancy-regex = "0.20.2"
+fancy-regex = "0.21.0"
 flate2 = "1.1.11"
 futures = "0.3.34"
 getrandom = "0.4.3"
@@ -70,13 +70,13 @@ proc-macro2 = "1.0.107"
 proptest = "1.12.0"
 quick-xml = { version = "0.42.0", features = ["serialize"] }
 quote = "1.0.47"
-rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "ring"] }
+rcgen = { version = "0.14.10", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 regex = "1.13.2"
 risaml = { version = "0.7.0", default-features = false, features = ["crypto-aws-lc"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "form", "rustls"] }
 rtnetlink = "0.24.0"
 rusqlite = { version = "0.43.0", features = ["bundled"] }
-rustls = { version = "0.23.46", default-features = false, features = ["ring", "std", "tls12", "logging"] }
+rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
 rustls-pki-types = "1.16.0"
 schemars = "1.2.3"
 scraper = "0.29.0"
@@ -96,7 +96,7 @@ tempfile = "3.27.0"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-util = "0.7.20"
-tokio-rustls = { version = "0.26.6", default-features = false, features = ["ring", "tls12", "logging"] }
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs", "tls12", "logging"] }
 toml = "1.2.3"
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["compression-br", "compression-gzip", "fs"] }

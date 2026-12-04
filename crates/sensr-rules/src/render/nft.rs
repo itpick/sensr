@@ -8,6 +8,8 @@
 //!                  iifname lo accept; jump in_dispatch; accept
 //! forward  (hook)  [flow add @ft]; ct state vmap …; jump in_dispatch; jump out_dispatch; accept
 //! output   (hook)  ct state vmap …; oifname lo accept; jump out_dispatch; accept
+//! ip6_ext_guard (prerouting -450, before IPv6 defrag) on upstream interfaces:
+//!                  drop IPv6 with a leading extension header (CVE-2026-139281)
 //! in_dispatch      iifname vmap { "<dev>": goto in_<iface> … }; goto in__any
 //! in_<iface>       that interface's `in` rules in evaluation order; pass = return
 //! out_…            the same for `out`
@@ -210,6 +212,7 @@ pub fn render<W: io::Write>(
             })?;
         }
     }
+    ip6_ext_guard(&mut w, policy.interfaces)?;
     let route = route_plan(policy, &eval);
     if route.is_none() {
         for r in eval.iter().filter(|r| routes(r)) {
@@ -307,6 +310,71 @@ pub fn render<W: io::Write>(
     }
     w.finish()?;
     Ok(report)
+}
+
+/// Priority of [`ip6_ext_guard`]'s chain: ahead of IPv6 conntrack
+/// defragmentation (`NF_IP6_PRI_CONNTRACK_DEFRAG`, -400).
+pub const IP6_EXT_GUARD_PRIO: i32 = -450;
+
+/// IPv6 extension-header numbers that may lead a chain before a Fragment
+/// header: hop-by-hop, routing, AH, destination options (the headers
+/// conntrack's `find_prev_fhdr()` walks).
+const IP6_LEADING_EXT_HEADERS: [u32; 4] = [0, 43, 51, 60];
+
+/// CVE-2026-139281 stopgap: on interfaces with an upstream gateway, drop
+/// IPv6 packets whose first header is an extension header, before conntrack
+/// reassembles them.
+///
+/// Before Linux 7.3.6 (6.18.65, 6.12.119, …) conntrack kept the offset of
+/// the Next Header field preceding a Fragment header in a `u8`; a chain of
+/// extension headers longer than 255 bytes wrapped it, and reassembly then
+/// rewrote the wrong byte, so conntrack tracked a different transport tuple
+/// from the one delivered (a stateful-rule bypass from the internet). Such a
+/// chain has to start with one of these headers; ordinary traffic from an
+/// upstream (TCP, UDP, ICMPv6, plain fragments, ESP) does not.
+fn ip6_ext_guard<W: io::Write>(w: &mut Writer<'_, W>, interfaces: &InterfaceMap) -> io::Result<()> {
+    let wans: Vec<&str> = interfaces
+        .values()
+        .filter(|i| (i.gateway_v4 || i.gateway_v6) && !i.device.is_empty())
+        .map(|i| i.device.as_str())
+        .collect::<BTreeSet<_>>()
+        .into_iter()
+        .collect();
+    if wans.is_empty() {
+        return Ok(());
+    }
+    w.add(Object::Chain {
+        name: "ip6_ext_guard".into(),
+        hook: Some(Hook {
+            kind: "filter",
+            hook: "prerouting",
+            prio: IP6_EXT_GUARD_PRIO,
+            policy: "accept",
+        }),
+    })?;
+    w.add(Object::Rule {
+        chain: "ip6_ext_guard".into(),
+        expr: vec![
+            Stmt::Match {
+                op: "==",
+                left: Expr::Meta("iifname"),
+                right: Expr::Set(wans.iter().map(|d| Expr::s(d)).collect()),
+            },
+            Stmt::Match {
+                op: "==",
+                left: Expr::Payload("ip6", "nexthdr"),
+                right: Expr::Set(
+                    IP6_LEADING_EXT_HEADERS
+                        .iter()
+                        .map(|n| Expr::Num(*n))
+                        .collect(),
+                ),
+            },
+            Stmt::Counter,
+            Stmt::Verdict(Verdict::Drop),
+        ],
+        comment: Some("CVE-2026-139281: IPv6 leading extension header on an upstream".into()),
+    })
 }
 
 fn chain_name(dir: &str, key: Option<&str>) -> String {

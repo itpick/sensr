@@ -136,6 +136,8 @@ pkgs.testers.runNixOSTest {
           address = [ "${net.internet.upstream}/${toString net.internet.prefix}" ];
         };
       };
+      # crafts IPv6 packets with extension headers (the CVE-2026-139281 guard)
+      environment.systemPackages = [ (pkgs.python3.withPackages (ps: [ ps.scapy ])) ];
       # DHCPv6 with prefix delegation for the router's WAN
       services.kea.dhcp6 = {
         enable = true;
@@ -815,6 +817,38 @@ pkgs.testers.runNixOSTest {
             # the router's own address is advertised as the DNS server (RDNSS)
             rdnss = lan.succeed("networkctl status eth1 --json=short | jq -r '.DNS[]?.AddressString // empty' || true")
             print(f"LAN RDNSS: {rdnss}")
+
+        with subtest("IPv6 on WAN: a leading extension header is dropped before defrag (CVE-2026-139281)"):
+            guard = "CVE-2026-139281: IPv6 leading extension header on an upstream"
+            chain = json.loads(router.succeed("nft -j list chain inet sensr ip6_ext_guard"))["nftables"]
+            hook = next(i["chain"] for i in chain if "chain" in i)
+            assert hook["hook"] == "prerouting" and hook["prio"] == -450, hook
+            mac = json.loads(router.succeed("ip -j link show dev igc0"))[0]["address"]
+            # (iproute2's JSON keeps empty entries for filtered addresses)
+            ll = next(
+                a["local"]
+                for i in json.loads(router.succeed("ip -6 -j addr show dev igc0"))
+                for a in i.get("addr_info", [])
+                if a.get("local", "").startswith("fe80:")
+            )
+
+            def send(ext):
+                upstream.succeed(
+                    "python3 -c 'from scapy.all import *; "
+                    f"sendp(Ether(dst=\"{mac}\")/IPv6(dst=\"{ll}\"){ext}/ICMPv6EchoRequest(), iface=\"wan0\", count=3, verbose=0)'"
+                )
+
+            before = rule_packets("ip6_ext_guard", guard)
+            send("/IPv6ExtHdrHopByHop()")
+            send("/IPv6ExtHdrDestOpt()")
+            after = rule_packets("ip6_ext_guard", guard)
+            # (at least: the upstream's own MLD reports lead with hop-by-hop too)
+            assert after >= before + 6, f"guard did not drop the packets ({before} -> {after})"
+            # plain echo requests (no extension header) are not the guard's
+            for _ in range(5):
+                send("")
+            plain = rule_packets("ip6_ext_guard", guard) - after
+            assert plain < 15, f"guard matched {plain} of 15 plain packets"
 
     with subtest("commit-confirm: an unconfirmed apply rolls back"):
         if PENDING["commitConfirm"]:
