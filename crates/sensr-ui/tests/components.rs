@@ -3159,7 +3159,6 @@ fn portscan_forms_redirect_with_codes_only() {
     assert_eq!(q(&[]).message(), None);
 }
 
-
 #[test]
 fn host_page_offers_forget_for_unreserved_host() {
     let p = host_page_from(hosts_mock(), BENCH_PI, "today", None);
