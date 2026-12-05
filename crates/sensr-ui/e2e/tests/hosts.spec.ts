@@ -62,6 +62,34 @@ test("forget removes a dynamic host", async ({ page }) => {
   await expect(rows(page).filter({ hasText: name })).toHaveCount(0);
 });
 
+test("forget from the host page", async ({ page }) => {
+  await open(page);
+  const before = await count(page);
+  const link = rows(page).filter({ hasText: /device-\d+/ }).first().locator("a.host-link");
+  const name = ((await link.textContent()) ?? "").trim();
+  await link.click();
+  await expect(page.getByRole("heading", { level: 2, name })).toBeVisible();
+  let message = "";
+  page.once("dialog", (d) => {
+    message = d.message();
+    void d.accept();
+  });
+  await page.getByRole("button", { name: "Forget" }).click();
+  // back on the dashboard, one host fewer
+  await expect(card(page).getByRole("heading", { name: `Hosts (${before - 1})` })).toBeVisible();
+  expect(message).toBe(`Forget ${name}? It reappears if it is still on the network.`);
+  await expect(rows(page).filter({ hasText: name })).toHaveCount(0);
+});
+
+test("a reserved host's page points to its DHCP reservation", async ({ page }) => {
+  await login(page);
+  await page.goto("/ui/hosts/52:54:00:aa:bb:01");
+  await expect(page.getByRole("heading", { level: 2, name: "nas" })).toBeVisible();
+  await expect(page.getByRole("button", { name: "Forget" })).toHaveCount(0);
+  await expect(page.locator(".hp-forget")).toHaveText("Reserved: remove its reservation on the DHCP page to forget this host.");
+  await expect(page.getByRole("link", { name: "on the DHCP page" })).toHaveAttribute("href", "/ui/dhcpv4/lan");
+});
+
 test.describe("read-only user", () => {
   test.skip(!!process.env.SENSR_UI_BASE_URL, "needs the read-only dev server");
   const port = Number(process.env.SENSR_UI_PORT ?? 3300) + 1;
@@ -71,5 +99,12 @@ test.describe("read-only user", () => {
     await open(page);
     await expect(card(page).getByRole("button", { name: "Forget" })).toHaveCount(0);
     await expect(card(page).getByRole("button", { name: "Make static" })).toHaveCount(0);
+  });
+
+  test("read-only user's host page has no Forget", async ({ page }) => {
+    await login(page);
+    await page.goto("/ui/hosts/b8:27:eb:7d:4e:25");
+    await expect(page.getByRole("heading", { level: 2, name: "bench-pi" })).toBeVisible();
+    await expect(page.locator(".hp-forget")).toHaveCount(0);
   });
 });

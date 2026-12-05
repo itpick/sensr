@@ -2286,7 +2286,15 @@ where
     F: FnOnce() -> Fut,
     Fut: std::future::Future<Output = Result<(), ServerFnError>>,
 {
-    let handle: sensr_ui::api::BackendHandle = std::sync::Arc::new(m);
+    form_post_location_on(std::sync::Arc::new(m), f)
+}
+
+/// [`form_post_location`] against a backend the caller keeps a handle to.
+fn form_post_location_on<F, Fut>(handle: sensr_ui::api::BackendHandle, f: F) -> String
+where
+    F: FnOnce() -> Fut,
+    Fut: std::future::Future<Output = Result<(), ServerFnError>>,
+{
     let (parts, _) = axum::http::Request::builder()
         .header("accept", "text/html")
         .body(())
@@ -3149,4 +3157,102 @@ fn portscan_forms_redirect_with_codes_only() {
         Some((true, "The port scanner is not running.".into()))
     );
     assert_eq!(q(&[]).message(), None);
+}
+
+#[test]
+fn host_page_offers_forget_for_unreserved_host() {
+    let p = host_page_from(hosts_mock(), BENCH_PI, "today", None);
+    assert!(p.can_forget);
+    let doc = render_host_page(p, host_query("today"));
+    let form = doc
+        .select(&sel("form.hp-forget"))
+        .next()
+        .expect("a Forget form");
+    assert_eq!(form.value().attr("action"), Some("/ui/fn/host_forget"));
+    assert_eq!(form.value().attr("method"), Some("post"));
+    assert_eq!(
+        form.value().attr("onsubmit"),
+        Some("return confirm(\"Forget bench-pi? It reappears if it is still on the network.\")")
+    );
+    let key = form.select(&sel("input[name=key]")).next().unwrap();
+    assert_eq!(key.value().attr("value"), Some(BENCH_PI));
+    assert_eq!(
+        text(form.select(&sel("button")).next().unwrap()).trim(),
+        "Forget"
+    );
+}
+
+#[test]
+fn host_page_reserved_host_points_to_dhcp() {
+    let doc = render_host_page(
+        host_page_from(hosts_mock(), NAS, "today", None),
+        host_query("today"),
+    );
+    assert!(doc.select(&sel("form.hp-forget")).next().is_none());
+    let note = doc
+        .select(&sel("p.hp-forget"))
+        .next()
+        .expect("reserved note");
+    assert_eq!(
+        text(note),
+        "Reserved: remove its reservation on the DHCP page to forget this host."
+    );
+    let link = note.select(&sel("a")).next().unwrap();
+    assert_eq!(link.value().attr("href"), Some("/ui/dhcpv4/lan"));
+}
+
+#[test]
+fn host_page_read_only_has_no_forget() {
+    let m = hosts_mock().with_privileges(&["page-all", "user-config-readonly"]);
+    let p = host_page_from(m, BENCH_PI, "today", None);
+    assert!(!p.can_forget);
+    let doc = render_host_page(p, host_query("today"));
+    assert!(doc.select(&sel(".hp-forget")).next().is_none());
+}
+
+#[test]
+fn host_page_forget_error_banner() {
+    let p = host_page_from(hosts_mock(), BENCH_PI, "today", None);
+    let q = sensr_ui::pages::HostQuery {
+        forget: Some("refused".into()),
+        ..host_query("today")
+    };
+    let doc = render_host_page(p, q);
+    let banner = doc.select(&sel("[role=alert]")).next().expect("banner");
+    assert!(
+        text(banner).contains("can't be forgotten"),
+        "{}",
+        text(banner)
+    );
+}
+
+#[test]
+fn host_forget_form_post() {
+    // forgotten: off to the dashboard, and gone from the inventory
+    let handle: sensr_ui::api::BackendHandle = std::sync::Arc::new(hosts_mock());
+    let loc = form_post_location_on(handle.clone(), || {
+        sensr_ui::actions::host_forget(BENCH_PI.into())
+    });
+    assert_eq!(loc, "/");
+    // forgetting it again is refused: it is gone
+    let loc = form_post_location_on(handle, || sensr_ui::actions::host_forget(BENCH_PI.into()));
+    assert_eq!(
+        loc,
+        format!("/ui/hosts/{BENCH_PI}?range=today&forget=refused")
+    );
+    // reserved: back to its page with the refusal
+    let loc = form_post_location(hosts_mock(), || sensr_ui::actions::host_forget(NAS.into()));
+    assert_eq!(loc, format!("/ui/hosts/{NAS}?range=today&forget=refused"));
+    // read-only: refused before the backend is asked
+    let m = hosts_mock().with_privileges(&["page-all", "user-config-readonly"]);
+    let loc = form_post_location(m, || sensr_ui::actions::host_forget(BENCH_PI.into()));
+    assert_eq!(
+        loc,
+        format!("/ui/hosts/{BENCH_PI}?range=today&forget=forbidden")
+    );
+    // a hostile key never reaches the Location header
+    for bad in HOSTILE {
+        let loc = form_post_location(hosts_mock(), || sensr_ui::actions::host_forget(bad.into()));
+        assert_eq!(loc, "/?forget=refused", "{bad:?}");
+    }
 }

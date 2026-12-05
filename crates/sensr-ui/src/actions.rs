@@ -864,6 +864,8 @@ pub struct HostPageData {
     pub note: Option<String>,
     /// The caller may set service overrides.
     pub can_edit: bool,
+    /// The caller may drop hosts from the inventory (the page offers Forget).
+    pub can_forget: bool,
     /// The override editor, open for one looked-up name.
     pub draft: Option<OverrideDraft>,
     /// Its port scans, when the caller may read them and it has a MAC.
@@ -919,6 +921,7 @@ pub async fn host_page(
     let mut out = HostPageData {
         now,
         can_edit: !b.read_only() && b.may_access("/api/v1/insight/service-override"),
+        can_forget: !b.read_only() && b.may_access("/api/v1/hosts/forget"),
         ..HostPageData::default()
     };
     match host.mac.clone().filter(|_| !host.key.starts_with("id:")) {
@@ -1198,6 +1201,33 @@ pub async fn forget_host(key: String) -> Result<(), ServerFnError> {
         return Err(ServerFnError::new("you may not change the host inventory"));
     }
     b.forget_host(key).await.map_err(imp::err)
+}
+
+/// The host page's Forget button (a plain form post): drops the unreserved host `key` from
+/// the inventory and goes to the dashboard, or back to its page with `forget=<code>` when
+/// that was refused. The redirect back is rebuilt from the key: nothing from the form
+/// reaches the Location header as given.
+#[server(prefix = "/ui/fn", endpoint = "host_forget")]
+pub async fn host_forget(key: String) -> Result<(), ServerFnError> {
+    let back = crate::pages::host_back_url(&key, "", 0, "");
+    let sep = if back.contains('?') { '&' } else { '?' };
+    let fail = |code: &str| leptos_axum::redirect(&format!("{back}{sep}forget={code}"));
+    let b = imp::backend()?;
+    if b.read_only() || !b.may_access("/api/v1/hosts/forget") {
+        fail("forbidden");
+        return Ok(());
+    }
+    match b.forget_host(key.trim().to_ascii_lowercase()).await {
+        Ok(()) => leptos_axum::redirect("/"),
+        Err(crate::api::ApiError::Conflict(_) | crate::api::ApiError::NotFound(_)) => {
+            fail("refused");
+        }
+        Err(e) => {
+            tracing::warn!("host not forgotten: {e}");
+            fail("failed");
+        }
+    }
+    Ok(())
 }
 
 /// Stages a static reservation for a lease, mirroring the lease's MAC (or client id, when

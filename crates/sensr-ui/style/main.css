@@ -426,6 +426,7 @@ span.btn[aria-disabled="true"] { opacity: .55; cursor: not-allowed; }
 .hp-meta div { display: flex; gap: 6px; align-items: baseline; }
 .hp-meta dt { font-weight: 400; }
 .hp-meta dd { margin: 0; color: var(--fg); font-weight: 600; }
+.hp-forget { margin: 10px 0 0; }
 .big { font-size: 2.4rem; font-weight: 700; letter-spacing: -.5px; line-height: 1.1; margin: 0; font-variant-numeric: tabular-nums; }
 .sbar { display: flex; height: 14px; border-radius: 7px; overflow: hidden; margin: 14px 0 0; background: var(--line); }
 .sbar i { display: block; height: 100%; border-right: 2px solid var(--card); }

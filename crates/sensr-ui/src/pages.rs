@@ -2466,6 +2466,8 @@ pub struct HostQuery {
     pub saved: Option<String>,
     /// The override editor's refusal.
     pub error: Option<String>,
+    /// Why Forget was refused: `forbidden`, `refused` or `failed`.
+    pub forget: Option<String>,
     /// What Scan now came back with (`scan_`-prefixed keys).
     pub scan: crate::portscan::PortscanQuery,
 }
@@ -2488,6 +2490,7 @@ impl HostQuery {
             edit: qm.get("edit").filter(|e| !e.is_empty()),
             saved: qm.get("saved"),
             error: qm.get("error"),
+            forget: qm.get("forget"),
             scan: crate::portscan::PortscanQuery::from_query(|k| qm.get(&format!("scan_{k}"))),
         }
     }
@@ -2606,6 +2609,37 @@ fn host_header(p: &crate::actions::HostPageData, range: &str) -> AnyView {
         })
         .collect_view();
     let has_activity = p.activity.is_some();
+    let forget = p.can_forget.then(|| {
+        if h.reserved() {
+            let dhcp = (!h.interface.is_empty()).then(|| format!("/ui/dhcpv4/{}", h.interface));
+            view! {
+                <p class="muted hp-forget host-reserved">
+                    "Reserved: remove its reservation "
+                    {match dhcp {
+                        Some(u) => view! { <a href=u>"on the DHCP page"</a> }.into_any(),
+                        None => "on the DHCP page".into_any(),
+                    }}
+                    " to forget this host."
+                </p>
+            }
+            .into_any()
+        } else {
+            let msg = format!(
+                "return confirm({})",
+                serde_json::Value::from(format!(
+                    "Forget {}? It reappears if it is still on the network.",
+                    h.label()
+                ))
+            );
+            view! {
+                <form method="post" action="/ui/fn/host_forget" class="hp-forget" onsubmit=msg>
+                    <input type="hidden" name="key" value=h.key.clone()/>
+                    <button type="submit" class="btn btn-sm">"Forget"</button>
+                </form>
+            }
+            .into_any()
+        }
+    });
     view! {
         <section class="card hp-wide" aria-labelledby="hp-h">
             <div class="hp-head">
@@ -2620,6 +2654,7 @@ fn host_header(p: &crate::actions::HostPageData, range: &str) -> AnyView {
                         <div><dt>"Mode"</dt><dd>{mode}</dd></div>
                         <div><dt>"Last seen"</dt><dd>{seen}</dd></div>
                     </dl>
+                    {forget}
                 </div>
                 {has_activity.then(|| view! { <nav class="seg" aria-label="Time range">{tabs}</nav> })}
             </div>
@@ -3122,6 +3157,14 @@ pub fn host_page_body(p: crate::actions::HostPageData, q: HostQuery) -> AnyView 
         };
         view! { <div class="banner banner-info hp-wide" role="status"><p>{msg}</p></div> }
     });
+    let forget_error = q.forget.as_deref().map(|code| {
+        let msg = match code {
+            "forbidden" => "You may not change the host inventory.",
+            "refused" => "This host can't be forgotten: it is reserved, or already gone.",
+            _ => "Could not forget this host. Try again.",
+        };
+        view! { <div class="banner banner-warn hp-wide" role="alert"><p>{msg}</p></div> }
+    });
     let note = p.note.clone().map(|n| {
         view! { <section class="card hp-wide"><p class="muted">{n}</p></section> }
     });
@@ -3153,6 +3196,7 @@ pub fn host_page_body(p: crate::actions::HostPageData, q: HostQuery) -> AnyView 
     view! {
         <div class="hp-grid">
             {header}
+            {forget_error}
             {saved}
             {note}
             {body}
