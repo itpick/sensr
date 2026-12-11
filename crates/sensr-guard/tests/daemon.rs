@@ -498,7 +498,7 @@ fn apply_failure_reports_not_enforcing() {
 // --- packs -----------------------------------------------------------------
 
 fn keypair(env: &Env) -> KeyPair {
-    let kp = KeyPair::generate_unencrypted_keypair().unwrap();
+    let kp = KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
     std::fs::write(env.p("keys/test.pub"), kp.pk.to_box().unwrap().to_string()).unwrap();
     kp
 }
@@ -606,7 +606,7 @@ fn check_packs_installs_newer_and_reloads() {
 fn check_packs_keeps_current_on_bad_sig() {
     let env = Env::new();
     let kp = keypair(&env);
-    let other = KeyPair::generate_unencrypted_keypair().unwrap();
+    let other = KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
     let a = archive("1.2.0", b"new object");
     let files = Arc::new(Mutex::new(HashMap::<String, Vec<u8>>::new()));
     let base = serve_shared(Arc::clone(&files));

@@ -23,6 +23,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::rule::Rule;
 
+/// Largest pack signature accepted, fetched or stored: an Ed25519 minisign
+/// signature is about 300 bytes, an SLH-DSA one (minisign 2's default) about
+/// 10.6 KB.
+pub const MAX_SIG: u64 = 16 * 1024;
+
 /// The manifest file name inside a pack.
 pub const MANIFEST_FILE: &str = "manifest.json";
 /// The rules file name inside a pack.
@@ -237,7 +242,9 @@ mod install {
         for key in keys {
             match key.verify(archive, &sig, false) {
                 Ok(()) => return Ok(()),
-                Err(SigError::UnexpectedKeyId) => {}
+                // Another key, or a key of another algorithm (Ed25519 vs
+                // SLH-DSA, which minisign 2 makes by default): not the signer.
+                Err(SigError::UnexpectedKeyId | SigError::UnexpectedAlgorithm) => {}
                 Err(_) => known_key = true,
             }
         }
@@ -559,9 +566,6 @@ mod install {
         files: Files,
     }
 
-    /// Cap on a stored signature (a minisign signature is about 300 bytes).
-    const MAX_SIG: u64 = 4096;
-
     /// Re-check an installed version directory against the current key
     /// list and running sensr: the stored archive must verify, the manifest
     /// must fit this sensr, and the on-disk files must be regular files
@@ -588,9 +592,9 @@ mod install {
         let mut sig = String::new();
         regular(&dir.join(SIG_FILE))?;
         std::fs::File::open(dir.join(SIG_FILE))?
-            .take(MAX_SIG + 1)
+            .take(super::MAX_SIG + 1)
             .read_to_string(&mut sig)?;
-        if sig.len() as u64 > MAX_SIG {
+        if sig.len() as u64 > super::MAX_SIG {
             return Err(PackError::BadSignature);
         }
         verify(&archive, &sig, keys)?;
@@ -686,7 +690,11 @@ mod tests {
     }
 
     fn keys() -> Keys {
-        let kp = KeyPair::generate_unencrypted_keypair().unwrap();
+        keys_of(minisign::KeyAlgorithm::Ed25519)
+    }
+
+    fn keys_of(alg: minisign::KeyAlgorithm) -> Keys {
+        let kp = KeyPair::generate_unencrypted_keypair(alg).unwrap();
         let public = PublicKey::decode(&kp.pk.to_box().unwrap().to_string()).unwrap();
         Keys { kp, public }
     }
@@ -790,6 +798,46 @@ mod tests {
         .unwrap_err();
         assert!(matches!(e, PackError::UnknownKey), "{e:?}");
         assert!(!st.path().join("packs").exists());
+    }
+
+    #[test]
+    fn key_of_another_algorithm_is_unknown_not_bad() {
+        use minisign::KeyAlgorithm::{Ed25519, SlhDsa};
+        // an untrusted SLH-DSA signer with an Ed25519 trust list, and back
+        for (signer, trusted) in [(SlhDsa, Ed25519), (Ed25519, SlhDsa)] {
+            let (k, other, st) = (
+                keys_of(signer),
+                keys_of(trusted),
+                tempfile::tempdir().unwrap(),
+            );
+            let a = pack("1.0.0", "0.1.0");
+            let e = install(
+                &a,
+                &sign(&k, &a),
+                &[other.public],
+                st.path(),
+                &v("1.0.0"),
+                false,
+            )
+            .unwrap_err();
+            assert!(matches!(e, PackError::UnknownKey), "{signer:?}: {e:?}");
+        }
+    }
+
+    #[test]
+    fn slh_dsa_signed_pack_installs_and_resolves() {
+        let (k, st) = (
+            keys_of(minisign::KeyAlgorithm::SlhDsa),
+            tempfile::tempdir().unwrap(),
+        );
+        let a = pack("1.0.0", "0.1.0");
+        let s = sign(&k, &a);
+        assert!(s.len() > 4096 && s.len() as u64 <= MAX_SIG, "{}", s.len());
+        let keys = std::slice::from_ref(&k.public);
+        install(&a, &s, keys, st.path(), &v("1.0.0"), false).unwrap();
+        // the stored signature passes the re-check on resolve too
+        let r = res(st.path(), keys, "1.0.0");
+        assert_ne!(r.source, PackSource::Builtin);
     }
 
     #[test]
@@ -1212,7 +1260,7 @@ mod tests {
     fn oversized_signature_is_refused_on_resolve() {
         let (k, st) = (keys(), tempfile::tempdir().unwrap());
         let s = installed(&k, st.path(), "1.0.0", "0.1.0");
-        std::fs::write(s.dir.join("pack.minisig"), vec![b'a'; 10_000]).unwrap();
+        std::fs::write(s.dir.join("pack.minisig"), vec![b'a'; MAX_SIG as usize + 1]).unwrap();
         let r = res(st.path(), std::slice::from_ref(&k.public), "1.0.0");
         assert_eq!(r.source, PackSource::Builtin);
     }
