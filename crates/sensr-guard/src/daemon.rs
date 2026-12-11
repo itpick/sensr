@@ -80,7 +80,7 @@ pub const MAX_INDEX: u64 = 1024 * 1024;
 /// Largest pack archive accepted.
 pub const MAX_ARCHIVE: u64 = 16 * 1024 * 1024;
 /// Largest signature accepted.
-pub const MAX_SIG: u64 = 4096;
+pub const MAX_SIG: u64 = crate::packs::MAX_SIG;
 /// The event hook name of module loads (alerts wait for boot-complete).
 const MODULE_HOOK: &str = "module";
 /// The kernel's lockdown file.

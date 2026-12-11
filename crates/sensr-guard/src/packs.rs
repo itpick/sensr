@@ -23,6 +23,11 @@ use serde::{Deserialize, Serialize};
 
 use crate::rule::Rule;
 
+/// Largest pack signature accepted, fetched or stored: an Ed25519 minisign
+/// signature is about 300 bytes, an SLH-DSA one (minisign 2's default) about
+/// 10.6 KB.
+pub const MAX_SIG: u64 = 16 * 1024;
+
 /// The manifest file name inside a pack.
 pub const MANIFEST_FILE: &str = "manifest.json";
 /// The rules file name inside a pack.
@@ -561,9 +566,6 @@ mod install {
         files: Files,
     }
 
-    /// Cap on a stored signature (a minisign signature is about 300 bytes).
-    const MAX_SIG: u64 = 4096;
-
     /// Re-check an installed version directory against the current key
     /// list and running sensr: the stored archive must verify, the manifest
     /// must fit this sensr, and the on-disk files must be regular files
@@ -590,9 +592,9 @@ mod install {
         let mut sig = String::new();
         regular(&dir.join(SIG_FILE))?;
         std::fs::File::open(dir.join(SIG_FILE))?
-            .take(MAX_SIG + 1)
+            .take(super::MAX_SIG + 1)
             .read_to_string(&mut sig)?;
-        if sig.len() as u64 > MAX_SIG {
+        if sig.len() as u64 > super::MAX_SIG {
             return Err(PackError::BadSignature);
         }
         verify(&archive, &sig, keys)?;
@@ -823,21 +825,19 @@ mod tests {
     }
 
     #[test]
-    fn slh_dsa_signed_pack_installs() {
+    fn slh_dsa_signed_pack_installs_and_resolves() {
         let (k, st) = (
             keys_of(minisign::KeyAlgorithm::SlhDsa),
             tempfile::tempdir().unwrap(),
         );
         let a = pack("1.0.0", "0.1.0");
-        install(
-            &a,
-            &sign(&k, &a),
-            &[k.public],
-            st.path(),
-            &v("1.0.0"),
-            false,
-        )
-        .unwrap();
+        let s = sign(&k, &a);
+        assert!(s.len() > 4096 && s.len() as u64 <= MAX_SIG, "{}", s.len());
+        let keys = std::slice::from_ref(&k.public);
+        install(&a, &s, keys, st.path(), &v("1.0.0"), false).unwrap();
+        // the stored signature passes the re-check on resolve too
+        let r = res(st.path(), keys, "1.0.0");
+        assert_ne!(r.source, PackSource::Builtin);
     }
 
     #[test]
@@ -1260,7 +1260,7 @@ mod tests {
     fn oversized_signature_is_refused_on_resolve() {
         let (k, st) = (keys(), tempfile::tempdir().unwrap());
         let s = installed(&k, st.path(), "1.0.0", "0.1.0");
-        std::fs::write(s.dir.join("pack.minisig"), vec![b'a'; 10_000]).unwrap();
+        std::fs::write(s.dir.join("pack.minisig"), vec![b'a'; MAX_SIG as usize + 1]).unwrap();
         let r = res(st.path(), std::slice::from_ref(&k.public), "1.0.0");
         assert_eq!(r.source, PackSource::Builtin);
     }
