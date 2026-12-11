@@ -686,7 +686,7 @@ mod tests {
     }
 
     fn keys() -> Keys {
-        let kp = KeyPair::generate_unencrypted_keypair().unwrap();
+        let kp = KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
         let public = PublicKey::decode(&kp.pk.to_box().unwrap().to_string()).unwrap();
         Keys { kp, public }
     }

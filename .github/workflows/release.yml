@@ -48,7 +48,7 @@ jobs:
   updater-x86_64:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - name: Make room for the store
@@ -60,7 +60,7 @@ jobs:
       # large, never substituted (release.yml recompresses them anyway), and
       # would burn the free-tier quota. Toplevels and the crane dependency
       # closures are what make the next build fast.
-      - uses: cachix/cachix-action@v17
+      - uses: cachix/cachix-action@v18
         if: vars.CACHIX_CACHE != ''
         with:
           name: ${{ vars.CACHIX_CACHE }}
@@ -84,7 +84,7 @@ jobs:
           for f in sensr-qcow.closure.tar.zst sensr-iso.closure.tar.zst; do
             sha256sum "$f" > "$f.sha256"
           done
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: updater-x86_64
           path: out/*
@@ -93,14 +93,14 @@ jobs:
   updater-aarch64:
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - name: Make room for the store
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - uses: DeterminateSystems/nix-installer-action@main
       # Binary cache: see updater-x86_64.
-      - uses: cachix/cachix-action@v17
+      - uses: cachix/cachix-action@v18
         if: vars.CACHIX_CACHE != ''
         with:
           name: ${{ vars.CACHIX_CACHE }}
@@ -122,7 +122,7 @@ jobs:
           for f in sensr-pi4.closure.tar.zst sensr-pi5.closure.tar.zst; do
             sha256sum "$f" > "$f.sha256"
           done
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: updater-aarch64
           path: out/*
@@ -131,14 +131,14 @@ jobs:
   images-x86_64:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - name: Make room for the store
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - uses: DeterminateSystems/nix-installer-action@main
       # Binary cache: see updater-x86_64.
-      - uses: cachix/cachix-action@v17
+      - uses: cachix/cachix-action@v18
         if: vars.CACHIX_CACHE != ''
         with:
           name: ${{ vars.CACHIX_CACHE }}
@@ -159,7 +159,7 @@ jobs:
           for f in sensr-x86_64-installer.iso sensr-x86_64.qcow2.zst; do
             sha256sum "$f" > "$f.sha256"
           done
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: images-x86_64
           path: out/*
@@ -168,14 +168,14 @@ jobs:
   images-aarch64:
     runs-on: ubuntu-24.04-arm
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - name: Make room for the store
         run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
       - uses: DeterminateSystems/nix-installer-action@main
       # Binary cache: see updater-x86_64.
-      - uses: cachix/cachix-action@v17
+      - uses: cachix/cachix-action@v18
         if: vars.CACHIX_CACHE != ''
         with:
           name: ${{ vars.CACHIX_CACHE }}
@@ -203,7 +203,7 @@ jobs:
           for f in sensr-pi4.img.zst sensr-pi5.img.zst; do
             sha256sum "$f" > "$f.sha256"
           done
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         with:
           name: images-aarch64
           path: out/*
@@ -226,12 +226,12 @@ jobs:
     outputs:
       signed: ${{ steps.sign.outputs.signed }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
       - uses: DeterminateSystems/nix-installer-action@main
       # Binary cache: see updater-x86_64.
-      - uses: cachix/cachix-action@v17
+      - uses: cachix/cachix-action@v18
         if: vars.CACHIX_CACHE != ''
         with:
           name: ${{ vars.CACHIX_CACHE }}
@@ -283,7 +283,7 @@ jobs:
             exit 1
           fi
           echo "signed=true" >> "$GITHUB_OUTPUT"
-      - uses: actions/upload-artifact@v5
+      - uses: actions/upload-artifact@v7
         if: steps.sign.outputs.signed == 'true'
         with:
           name: guard-pack-${{ matrix.arch }}
@@ -301,7 +301,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: guard-pack-*
           path: assets
@@ -338,10 +338,10 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
         with:
           ref: ${{ env.TAG }}
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           pattern: updater-*
           path: assets
@@ -445,7 +445,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: images-x86_64
           path: assets
@@ -467,7 +467,7 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/download-artifact@v5
+      - uses: actions/download-artifact@v8
         with:
           name: images-aarch64
           path: assets

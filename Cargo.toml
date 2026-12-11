@@ -47,9 +47,9 @@ console_error_panic_hook = "0.1.7"
 fancy-regex = "0.21.0"
 flate2 = "1.1.11"
 futures = "0.3.34"
-getrandom = "0.4.3"
-hyper = "1.13.0"
-hyper-util = { version = "0.1.21", features = ["server-auto", "tokio", "service"] }
+getrandom = "0.4.4"
+hyper = "1.13.1"
+hyper-util = { version = "0.1.22", features = ["server-auto", "tokio", "service"] }
 indexmap = { version = "2.14.2", features = ["serde"] }
 insta = "1.49.0"
 inventory = "0.3.25"
@@ -61,29 +61,29 @@ leptos_meta = "0.8.7"
 leptos_router = "0.8.17"
 md-5 = "0.11.0"
 minijinja = "3.1.0"
-minisign = "0.10.0"
-minisign-verify = "0.3.0"
+minisign = "0.11.0"
+minisign-verify = "0.3.2"
 nftables = "0.6.3"
-object = { version = "0.41.0", default-features = false, features = ["elf", "read_core", "std"] }
+object = { version = "0.41.1", default-features = false, features = ["elf", "read_core", "std"] }
 pretty_assertions = "1.4.1"
 proc-macro2 = "1.0.107"
 proptest = "1.12.0"
 quick-xml = { version = "0.42.0", features = ["serialize"] }
 quote = "1.0.47"
-rcgen = { version = "0.14.11", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
+rcgen = { version = "0.14.12", default-features = false, features = ["crypto", "pem", "aws_lc_rs"] }
 regex = "1.13.2"
 risaml = { version = "0.7.0", default-features = false, features = ["crypto-aws-lc"] }
 reqwest = { version = "0.13.5", default-features = false, features = ["json", "form", "rustls"] }
 rtnetlink = "0.24.0"
-rusqlite = { version = "0.43.0", features = ["bundled"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
 rustls = { version = "0.23.48", default-features = false, features = ["aws_lc_rs", "std", "tls12", "logging"] }
 rustls-pki-types = "1.16.0"
 schemars = "1.2.3"
 scraper = "0.29.0"
 sd-notify = "0.5.0"
 semver = { version = "1.0.28", features = ["serde"] }
-serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.154"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 serde_path_to_error = "0.1.20"
 sha1 = "0.11.0"
 sha2 = "0.11.3"
