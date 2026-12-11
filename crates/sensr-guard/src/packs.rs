@@ -237,7 +237,9 @@ mod install {
         for key in keys {
             match key.verify(archive, &sig, false) {
                 Ok(()) => return Ok(()),
-                Err(SigError::UnexpectedKeyId) => {}
+                // Another key, or a key of another algorithm (Ed25519 vs
+                // SLH-DSA, which minisign 2 makes by default): not the signer.
+                Err(SigError::UnexpectedKeyId | SigError::UnexpectedAlgorithm) => {}
                 Err(_) => known_key = true,
             }
         }
@@ -686,7 +688,11 @@ mod tests {
     }
 
     fn keys() -> Keys {
-        let kp = KeyPair::generate_unencrypted_keypair(minisign::KeyAlgorithm::Ed25519).unwrap();
+        keys_of(minisign::KeyAlgorithm::Ed25519)
+    }
+
+    fn keys_of(alg: minisign::KeyAlgorithm) -> Keys {
+        let kp = KeyPair::generate_unencrypted_keypair(alg).unwrap();
         let public = PublicKey::decode(&kp.pk.to_box().unwrap().to_string()).unwrap();
         Keys { kp, public }
     }
@@ -790,6 +796,48 @@ mod tests {
         .unwrap_err();
         assert!(matches!(e, PackError::UnknownKey), "{e:?}");
         assert!(!st.path().join("packs").exists());
+    }
+
+    #[test]
+    fn key_of_another_algorithm_is_unknown_not_bad() {
+        use minisign::KeyAlgorithm::{Ed25519, SlhDsa};
+        // an untrusted SLH-DSA signer with an Ed25519 trust list, and back
+        for (signer, trusted) in [(SlhDsa, Ed25519), (Ed25519, SlhDsa)] {
+            let (k, other, st) = (
+                keys_of(signer),
+                keys_of(trusted),
+                tempfile::tempdir().unwrap(),
+            );
+            let a = pack("1.0.0", "0.1.0");
+            let e = install(
+                &a,
+                &sign(&k, &a),
+                &[other.public],
+                st.path(),
+                &v("1.0.0"),
+                false,
+            )
+            .unwrap_err();
+            assert!(matches!(e, PackError::UnknownKey), "{signer:?}: {e:?}");
+        }
+    }
+
+    #[test]
+    fn slh_dsa_signed_pack_installs() {
+        let (k, st) = (
+            keys_of(minisign::KeyAlgorithm::SlhDsa),
+            tempfile::tempdir().unwrap(),
+        );
+        let a = pack("1.0.0", "0.1.0");
+        install(
+            &a,
+            &sign(&k, &a),
+            &[k.public],
+            st.path(),
+            &v("1.0.0"),
+            false,
+        )
+        .unwrap();
     }
 
     #[test]
