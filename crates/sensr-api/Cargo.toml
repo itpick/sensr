@@ -58,7 +58,7 @@ tracing-subscriber.workspace = true
 
 [dev-dependencies]
 rcgen.workspace = true
-webauthn-authenticator-rs = { version = "0.6.2", features = ["softpasskey"] }
+webauthn-authenticator-rs = { version = "0.6.3", features = ["softpasskey"] }
 sensr-agent.workspace = true
 # this crate with its test hooks, for tests/
 sensr-api = { path = ".", features = ["test-hooks"] }
