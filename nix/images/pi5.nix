@@ -57,14 +57,29 @@ let
     text = builtins.readFile ../pi5/tryboot-commit.sh;
   };
 
-  # Boot next/ once (the firmware's one-shot tryboot flag).
+  # Boot next/ once (the firmware's one-shot tryboot flag). Never falls through
+  # to an ordinary reboot: without the flag that would start config.txt again
+  # and look like a generation that failed to come up.
   tryboot = pkgs.writeShellApplication {
     name = "sensr-pi5-tryboot";
-    runtimeInputs = [ config.systemd.package ];
+    runtimeInputs = [
+      config.systemd.package
+      pkgs.gnugrep
+      pkgs.kmod
+    ];
     text = ''
       if [ ! -e ${fw}/tryboot.txt ]; then
         echo "nothing to try: no ${fw}/tryboot.txt (install a generation first)" >&2
         exit 1
+      fi
+      # A kernel with reboot-mode support and a tree that names the mode does
+      # it itself; otherwise the module sends the flag and proves it took.
+      if ! grep -qsw 0-tryboot /sys/class/reboot-mode/*/reboot_modes; then
+        modprobe -r tryboot-flag 2>/dev/null || true
+        if ! modprobe tryboot-flag; then
+          echo "cannot set the firmware's tryboot flag: not rebooting" >&2
+          exit 1
+        fi
       fi
       systemctl reboot --reboot-argument="0 tryboot"
     '';
@@ -96,6 +111,7 @@ in
   image.baseName = "sensr-pi5-${config.system.nixos.label}";
 
   boot.kernelPackages = kernelPackages;
+  boot.extraModulePackages = [ (kernelPackages.callPackage ../pi5/tryboot-flag { }) ];
   # sd-image pulls in all-hardware.nix; a Pi needs only its own drivers.
   hardware.enableAllHardware = lib.mkForce false;
   # ...but hardware.firmware defaults to the same switch, and turning it off
