@@ -14,6 +14,11 @@
 # node with an "early-watchdog" property, which Raspberry Pi's trees get
 # from dtparam=watchdog=on and mainline's lack (vyos-pi PR #6). Both are
 # added here, at build time, with an overlay applied by fdtoverlay.
+#
+# Tryboot: the kernel's reboot-mode driver only passes `reboot "0 tryboot"` to
+# the firmware when the firmware node names that mode ("mode-0-tryboot": spaces
+# become dashes). Added the same way; kernels without the driver ignore it (see
+# ./tryboot-flag for those).
 {
   runCommand,
   dtc,
@@ -45,12 +50,15 @@ runCommand "sensr-pi5-boot-files-${kernel.version}"
 
     watchdog() { # in out
       pm=$(fdtget "$1" /__symbols__ pm)
+      fw=/firmware/rpi-firmware
+      fdtget -p "$1" "$fw" >/dev/null   # the node must exist in mainline's tree
       cat > wd.dts <<DTS
     /dts-v1/;
     /plugin/;
     / {
       fragment@0 { target-path = "/aliases"; __overlay__ { watchdog = "$pm"; }; };
       fragment@1 { target-path = "$pm"; __overlay__ { early-watchdog; }; };
+      fragment@2 { target-path = "$fw"; __overlay__ { mode-0-tryboot = <1>; }; };
     };
     DTS
       dtc -q -@ -I dts -O dtb -o wd.dtbo wd.dts
@@ -58,6 +66,7 @@ runCommand "sensr-pi5-boot-files-${kernel.version}"
       test "$(fdtget "$2" /aliases watchdog)" = "$pm"
       fdtget -l "$2" "$pm" >/dev/null
       fdtget -p "$2" "$pm" | grep -qx early-watchdog
+      test "$(fdtget "$2" "$fw" mode-0-tryboot)" = 1
     }
     watchdog $c1 $out/bcm2712-rpi-5-b.dtb
     watchdog $d0 $out/bcm2712d0-rpi-5-b.dtb
