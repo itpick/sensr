@@ -76,14 +76,20 @@ count() { grep -cx -- "$1" "$calls" || true; }
 mk_sys
 tick
 check "macb: RX ring 512 -> 2048" called "ethtool -G rp1eth0 rx 2048"
+# Kernels up to 7.3 drop the link on a ring resize, 7.4 does not; a WAN behind
+# a gateway that first leases a private address only asks again after a drop.
+check "macb: the resize is followed by a link bounce (down)" called "ip link set dev rp1eth0 down"
+check "macb: ... and up" called "ip link set dev rp1eth0 up"
 : > "$calls"
 tick
 check "macb: a ring already at 2048 is left alone" test "$(count "ethtool -G rp1eth0 rx 2048")" = 0
+check "macb: ... and its link is not bounced" test "$(count "ip link set dev rp1eth0 down")" = 0
 check "the script calls no awk (it was missing on the router)" bash -c "! grep -qw awk '$here/nic-recover.sh'"
 
 # 2. Short stalls (one tick of rising timeouts) are left to clear by themselves.
 mk_sys
 tick
+: > "$calls"
 timeouts 1; tick
 timeouts 1; tick
 timeouts 2; tick
@@ -92,6 +98,7 @@ check "macb: a stall that clears within a tick bounces nothing" test "$(count "i
 # 3. A stall that outlasts two ticks bounces the link.
 mk_sys
 tick
+: > "$calls"
 timeouts 3; tick
 timeouts 6; tick
 check "macb: a lasting stall bounces the link (down)" called "ip link set dev rp1eth0 down"
