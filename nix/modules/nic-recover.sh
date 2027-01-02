@@ -53,6 +53,12 @@ wait_netdev() {
 }
 
 # ---- Pi 5 built-in port (macb) --------------------------------------------
+bounce() { # NAME
+  "$ip" link set dev "$1" down 2>/dev/null
+  sleep "$settle"
+  "$ip" link set dev "$1" up 2>/dev/null
+}
+
 macb_tick() { # NAME DEVICE_PATH
   local name=$1 path=$2 rx total f st prev streak last last_hard now dev drv new
   # The 512-slot RX ring overflowed under load (rx_resource_errors); the
@@ -61,7 +67,15 @@ macb_tick() { # NAME DEVICE_PATH
   rx=$("$ethtool" -g "$name" 2>/dev/null |
     sed -n '/^Current/,$ s/^RX:[[:space:]]*\([0-9][0-9]*\)[[:space:]]*$/\1/p' | head -n1)
   if [ -n "$rx" ] && [ "$rx" -lt 2048 ]; then
-    "$ethtool" -G "$name" rx 2048 2>/dev/null && log "$name (macb): RX ring $rx -> 2048"
+    # The link is then bounced on purpose. Up to Linux 7.3 the resize dropped
+    # it anyway, and the WAN relied on that without anyone knowing: an ISP
+    # gateway in passthrough leases a private address right after boot and the
+    # public one only to a later request. On 7.4 the link stays up, and the
+    # router sat on the private address (2027-01-01).
+    if "$ethtool" -G "$name" rx 2048 2>/dev/null; then
+      log "$name (macb): RX ring $rx -> 2048; bouncing the link"
+      bounce "$name"
+    fi
   fi
 
   # The kernel counts every transmit watchdog timeout per queue (one per
@@ -102,9 +116,7 @@ macb_tick() { # NAME DEVICE_PATH
       total=0
     else
       log "$name (macb): transmit queue stalled (tx_timeout $prev -> $total); bouncing the link"
-      "$ip" link set dev "$name" down 2>/dev/null
-      sleep "$settle"
-      "$ip" link set dev "$name" up 2>/dev/null
+      bounce "$name"
     fi
     last=$now
     streak=0
